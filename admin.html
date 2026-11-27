@@ -114,14 +114,14 @@
     if (r.mode==='hari'){
       var hadir=b.filter(function(x){return x.masuk;}).length, telat=b.filter(function(x){return x.status==='Telat';}).length;
       $('angka').innerHTML='<div><small>Hadir</small><b>'+hadir+'/'+b.length+'</b></div><div><small>Tepat waktu</small><b>'+(hadir-telat)+'</b></div><div><small>Telat</small><b>'+telat+'</b></div><div><small>Belum hadir</small><b>'+(b.length-hadir)+'</b></div>';
-      $('tabel').innerHTML='<thead><tr><th>ID</th><th>Nama</th><th>Masuk</th><th>Pulang</th><th>Status</th><th>Telat</th><th>Jarak</th><th>Foto</th></tr></thead><tbody>'+b.map(function(x){
-        return '<tr><td>'+esc(x.id)+'</td><td><b>'+esc(x.nama)+'</b><br><span class="redup">'+esc(x.jabatan)+'</span></td><td>'+(x.masuk||'-')+'</td><td>'+(x.pulang||'-')+'</td><td><span class="st '+kelas(x.status)+'">'+esc(x.status)+'</span></td><td>'+(x.telat?x.telat+' mnt':'-')+'</td><td>'+(x.jarak!==''?x.jarak+' m':'-')+'</td><td>'+(x.foto?'<a href="'+esc(x.foto)+'" target="_blank" rel="noopener">Masuk</a>':'')+(x.fotoPulang?' · <a href="'+esc(x.fotoPulang)+'" target="_blank" rel="noopener">Pulang</a>':'')+'</td></tr>';
+      $('tabel').innerHTML='<thead><tr><th>ID</th><th>Nama</th><th>Lokasi</th><th>Masuk</th><th>Pulang</th><th>Status</th><th>Telat</th><th>Jarak</th><th>Foto</th></tr></thead><tbody>'+b.map(function(x){
+        return '<tr><td>'+esc(x.id)+'</td><td><b>'+esc(x.nama)+'</b><br><span class="redup">'+esc(x.jabatan)+'</span></td><td>'+esc(x.lokasi||'-')+'</td><td>'+(x.masuk||'-')+'</td><td>'+(x.pulang||'-')+'</td><td><span class="st '+kelas(x.status)+'">'+esc(x.status)+'</span></td><td>'+(x.telat?x.telat+' mnt':'-')+'</td><td>'+(x.jarak!==''?x.jarak+' m':'-')+'</td><td>'+(x.foto?'<a href="'+esc(x.foto)+'" target="_blank" rel="noopener">Masuk</a>':'')+(x.fotoPulang?' · <a href="'+esc(x.fotoPulang)+'" target="_blank" rel="noopener">Pulang</a>':'')+'</td></tr>';
       }).join('')+'</tbody>';
     } else {
       var tot=b.reduce(function(s,x){return s+x.hadir;},0), tl=b.reduce(function(s,x){return s+x.telat;},0);
       $('angka').innerHTML='<div><small>Total kehadiran</small><b>'+tot+'</b></div><div><small>Tepat waktu</small><b>'+(tot-tl)+'</b></div><div><small>Telat</small><b>'+tl+'</b></div><div><small>Karyawan</small><b>'+b.length+'</b></div>';
-      $('tabel').innerHTML='<thead><tr><th>ID</th><th>Nama</th><th>Hadir</th><th>Tepat</th><th>Telat</th><th>Total telat</th><th>Pulang cepat</th></tr></thead><tbody>'+b.map(function(x){
-        return '<tr><td>'+esc(x.id)+'</td><td><b>'+esc(x.nama)+'</b><br><span class="redup">'+esc(x.jabatan)+'</span></td><td>'+x.hadir+' hari</td><td>'+x.tepat+'</td><td>'+x.telat+'</td><td>'+x.totalTelat+' mnt</td><td>'+x.pulangCepat+'</td></tr>';
+      $('tabel').innerHTML='<thead><tr><th>ID</th><th>Nama</th><th>Lokasi</th><th>Hadir</th><th>Tepat</th><th>Telat</th><th>Total telat</th><th>Pulang cepat</th></tr></thead><tbody>'+b.map(function(x){
+        return '<tr><td>'+esc(x.id)+'</td><td><b>'+esc(x.nama)+'</b><br><span class="redup">'+esc(x.jabatan)+'</span></td><td>'+esc(x.lokasi||'-')+'</td><td>'+x.hadir+' hari</td><td>'+x.tepat+'</td><td>'+x.telat+'</td><td>'+x.totalTelat+' mnt</td><td>'+x.pulangCepat+'</td></tr>';
       }).join('')+'</tbody>';
     }
     $('info').textContent = 'Diperbarui '+new Date().toLocaleTimeString('id-ID');

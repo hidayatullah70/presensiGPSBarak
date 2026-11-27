@@ -8,7 +8,7 @@
 var SHEET_KARYAWAN = 'Karyawan';
 var SHEET_PRESENSI = 'Presensi';
 var SHEET_PENGATURAN = 'Pengaturan';
-var KOLOM_PRESENSI = ['Waktu', 'Tanggal', 'ID', 'Nama', 'Jenis', 'Status', 'Telat (menit)', 'Jarak (m)', 'Akurasi (m)', 'Latitude', 'Longitude', 'Foto', 'Perangkat'];
+var KOLOM_PRESENSI = ['Waktu', 'Tanggal', 'ID', 'Nama', 'Jenis', 'Status', 'Telat (menit)', 'Jarak (m)', 'Akurasi (m)', 'Latitude', 'Longitude', 'Foto', 'Perangkat', 'Lokasi'];
 
 // ===================== Logo instansi =====================
 // Satu-satunya tempat mengatur logo. Isi URL gambar publik (https://...png/svg)
@@ -62,11 +62,11 @@ function setup() {
 
   var k = ss.getSheetByName(SHEET_KARYAWAN) || ss.insertSheet(SHEET_KARYAWAN);
   if (k.getLastRow() === 0) {
-    k.appendRow(['ID', 'Nama', 'Jabatan', 'PIN', 'Aktif']);
-    k.appendRow(['K001', 'Budi Santoso', 'Staf Gudang', '1234', 'ya']);
-    k.appendRow(['K002', 'Siti Rahma', 'Admin', '5678', 'ya']);
+    k.appendRow(['ID', 'Nama', 'Jabatan', 'PIN', 'Aktif', 'Lokasi']);
+    k.appendRow(['K001', 'Budi Santoso', 'Staf Gudang', '1234', 'ya', 'PUSAT']);
+    k.appendRow(['K002', 'Siti Rahma', 'Admin', '5678', 'ya', 'PUSAT']);
     k.getRange('D:D').setNumberFormat('@');
-    gayaHeader_(k, 5);
+    gayaHeader_(k, 6);
   }
 
   var p = ss.getSheetByName(SHEET_PRESENSI) || ss.insertSheet(SHEET_PRESENSI);
@@ -85,6 +85,8 @@ function setup() {
     gayaHeader_(s, 3);
     s.autoResizeColumns(1, 3);
   }
+
+  setupLokasi_(ss);
 
   var cfg = bacaPengaturan_();
   if (!cfg.folder_foto_id) {
@@ -140,14 +142,14 @@ function hitungStatus_(jenis, menitSekarang, cfg) {
 }
 
 /** Validasi aturan presensi. riwayatHariIni = daftar jenis yang sudah tercatat hari ini. */
-function validasi_(data, cfg, riwayatHariIni) {
+function validasi_(data, cfg, riwayatHariIni, daftarLokasi) {
   if (data.jenis !== 'Masuk' && data.jenis !== 'Pulang') return 'Jenis presensi tidak dikenal.';
   if (!isFinite(data.lat) || !isFinite(data.lng)) return 'Lokasi tidak terbaca. Aktifkan GPS lalu coba lagi.';
-  var akurasiMaks = +cfg.akurasi_maks || 150;
+  var akurasiMaks = parseAngka_(cfg.akurasi_maks, 150);
   if (data.akurasi && data.akurasi > akurasiMaks) return 'Sinyal GPS kurang akurat (±' + Math.round(data.akurasi) + ' m). Pindah ke area terbuka lalu coba lagi.';
-  var jarak = haversine_(+cfg.lat_kantor, +cfg.lng_kantor, data.lat, data.lng);
-  var radius = +cfg.radius_meter || 100;
-  if (jarak > radius) return 'Kamu berada ' + Math.round(jarak) + ' m dari ' + (cfg.nama_kantor || 'kantor') + '. Batas radius ' + radius + ' m.';
+  var daftar = (daftarLokasi && daftarLokasi.length) ? daftarLokasi : [lokasiDefault_(cfg)];
+  var cocok = cariLokasiTerdekat_(data.lat, data.lng, daftar);
+  if (!cocok.dalamRadius) return 'Kamu berada ' + Math.round(cocok.jarak) + ' m dari ' + (cocok.lokasi.nama || cfg.nama_kantor || 'lokasi penempatan') + '. Batas radius ' + cocok.lokasi.radius + ' m.';
   if (riwayatHariIni.indexOf(data.jenis) > -1) return 'Kamu sudah presensi ' + data.jenis.toLowerCase() + ' hari ini.';
   if (data.jenis === 'Pulang' && riwayatHariIni.indexOf('Masuk') < 0) return 'Belum ada presensi masuk hari ini.';
   if (String(cfg.wajib_foto).toLowerCase() === 'ya' && !data.foto) return 'Foto selfie wajib diambil.';
@@ -158,7 +160,10 @@ function validasi_(data, cfg, riwayatHariIni) {
 function getInfo() {
   var cfg = bacaPengaturan_();
   return {
-    kantor: cfg.nama_kantor, lat: +cfg.lat_kantor, lng: +cfg.lng_kantor, radius: +cfg.radius_meter || 100,
+    kantor: cfg.nama_kantor || 'Presensi',
+    lat: parseAngka_(cfg.lat_kantor, 0),
+    lng: parseAngka_(cfg.lng_kantor, 0),
+    radius: parseAngka_(cfg.radius_meter, 100),
     jamMasuk: cfg.jam_masuk, jamPulang: cfg.jam_pulang, wajibFoto: String(cfg.wajib_foto).toLowerCase() === 'ya',
     zona: Session.getScriptTimeZone()
   };
@@ -188,7 +193,7 @@ function cariKaryawan_(id, pin) {
       }
       // Berhasil login: reset pencatatan kegagalan
       if (jumlahGagal > 0) cache.remove(kunciGagal);
-      return { id: v[i][0], nama: v[i][1], jabatan: v[i][2] };
+      return { id: v[i][0], nama: v[i][1], jabatan: v[i][2], lokasiKode: String(v[i][5] || '').trim() };
     }
   }
 
@@ -201,6 +206,11 @@ function cariKaryawan_(id, pin) {
 function cekKaryawan(id, pin) {
   var k = cariKaryawan_(id, pin);
   if (k.error) return k;
+  var cfg = bacaPengaturan_();
+  var resLok = resolusiLokasiKaryawan_(k.lokasiKode, cfg, bacaPetaLokasi_());
+  if (resLok.error) return { error: resLok.error };
+  k.lokasi = resLok.daftar;
+  k.namaLokasi = resLok.daftar.map(function (x) { return x.nama; }).join(' / ');
   k.hariIni = riwayatHariIni_(k.id);
   return k;
 }
@@ -225,14 +235,18 @@ function absen(data) {
     var k = cariKaryawan_(data.id, data.pin);
     if (k.error) return { ok: false, pesan: k.error };
     var cfg = bacaPengaturan_();
+    var resLok = resolusiLokasiKaryawan_(k.lokasiKode, cfg, bacaPetaLokasi_());
+    if (resLok.error) return { ok: false, pesan: resLok.error };
     data.lat = parseFloat(data.lat); data.lng = parseFloat(data.lng); data.akurasi = parseFloat(data.akurasi) || 0;
-    var salah = validasi_(data, cfg, riwayatHariIni_(k.id));
+    var salah = validasi_(data, cfg, riwayatHariIni_(k.id), resLok.daftar);
     if (salah) return { ok: false, pesan: salah };
 
     var tz = Session.getScriptTimeZone(), now = new Date();
     var menit = +Utilities.formatDate(now, tz, 'H') * 60 + +Utilities.formatDate(now, tz, 'm');
     var st = hitungStatus_(data.jenis, menit, cfg);
-    var jarak = Math.round(haversine_(+cfg.lat_kantor, +cfg.lng_kantor, data.lat, data.lng));
+    var cocokLok = cariLokasiTerdekat_(data.lat, data.lng, resLok.daftar);
+    var jarak = Math.round(cocokLok.jarak);
+    var namaLokasi = cocokLok.lokasi.nama || cfg.nama_kantor || '';
 
     var urlFoto = '';
     if (data.foto) {
@@ -247,9 +261,9 @@ function absen(data) {
 
     SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_PRESENSI).appendRow([
       now, Utilities.formatDate(now, tz, 'yyyy-MM-dd'), k.id, k.nama, data.jenis, st.status, st.telat,
-      jarak, Math.round(data.akurasi), data.lat, data.lng, urlFoto, String(data.perangkat || '').slice(0, 120)
+      jarak, Math.round(data.akurasi), data.lat, data.lng, urlFoto, String(data.perangkat || '').slice(0, 120), namaLokasi
     ]);
-    return { ok: true, nama: k.nama, jenis: data.jenis, status: st.status, telat: st.telat, jarak: jarak, jam: Utilities.formatDate(now, tz, 'HH:mm') };
+    return { ok: true, nama: k.nama, jenis: data.jenis, status: st.status, telat: st.telat, jarak: jarak, lokasi: namaLokasi, jam: Utilities.formatDate(now, tz, 'HH:mm') };
   } finally {
     lock.releaseLock();
   }
@@ -322,9 +336,15 @@ function cekAdmin_(kunci) {
 function rekap(kunci, mode, nilai) {
   cekAdmin_(kunci);
   var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var cfg = bacaPengaturan_();
+  var petaLokasi = bacaPetaLokasi_();
   var kar = ss.getSheetByName(SHEET_KARYAWAN).getDataRange().getDisplayValues().slice(1)
     .filter(function (r) { return r[0] && String(r[4]).toLowerCase() !== 'tidak'; })
-    .map(function (r) { return { id: r[0], nama: r[1], jabatan: r[2] }; });
+    .map(function (r) {
+      var res = resolusiLokasiKaryawan_(r[5], cfg, petaLokasi);
+      var namaLok = res.daftar.length ? res.daftar.map(function (x) { return x.nama; }).join(' / ') : (String(r[5] || '').trim() || cfg.nama_kantor || '-');
+      return { id: r[0], nama: r[1], jabatan: r[2], lokasi: namaLok };
+    });
   var sh = ss.getSheetByName(SHEET_PRESENSI);
   var baris = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, KOLOM_PRESENSI.length).getDisplayValues() : [];
   var cocok = baris.filter(function (r) { return mode === 'bulan' ? r[1].slice(0, 7) === nilai : r[1] === nilai; });
@@ -341,6 +361,7 @@ function olahRekap_(karyawan, baris, mode) {
         var p = baris.filter(function (r) { return r[2] === k.id && r[4] === 'Pulang'; })[0];
         return {
           id: k.id, nama: k.nama, jabatan: k.jabatan,
+          lokasi: (m && m[13]) || (p && p[13]) || k.lokasi || '-',
           masuk: m ? m[0].slice(11, 16) : '', pulang: p ? p[0].slice(11, 16) : '',
           status: m ? m[5] : 'Belum hadir', telat: m ? +m[6] : 0, jarak: m ? +m[7] : '', foto: m ? m[11] : '', fotoPulang: p ? p[11] : ''
         };
@@ -356,6 +377,7 @@ function olahRekap_(karyawan, baris, mode) {
       var tgl = Object.keys(hari);
       return {
         id: k.id, nama: k.nama, jabatan: k.jabatan,
+        lokasi: k.lokasi || (milik[0] && milik[0][13]) || '-',
         hadir: tgl.length,
         tepat: tgl.filter(function (t) { return hari[t] === 'Tepat Waktu'; }).length,
         telat: tgl.filter(function (t) { return hari[t] === 'Telat'; }).length,
