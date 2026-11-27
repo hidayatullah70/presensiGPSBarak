@@ -1,0 +1,75 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - capacitor.config.ts
+      - android/**
+      - dist/**
+      - package.json
+      - .github/workflows/build-apk.yml
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Install npm dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Sync Capacitor Android
+        run: |
+          cp -f index.html dist/index.html
+          npm run sync
+
+      - name: Build Debug APK
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Siapkan paket instalasi APK
+        run: |
+          mkdir -p release-pkg
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-pkg/Presensi-PT-BARAK-v1.1.apk
+          cat <<'EOF' > release-pkg/CARA-INSTAL.txt
+          CARA INSTAL APLIKASI PRESENSI PT. BARAK (v1.1)
+          ================================================
+
+          1. Ekstrak file ZIP ini di HP Android Anda (atau buka langsung di File Manager).
+          2. Ketuk file: Presensi-PT-BARAK-v1.1.apk
+          3. Jika muncul peringatan keamanan, pilih Setelan -> aktifkan "Izinkan dari sumber ini" / "Instal aplikasi tidak dikenal", lalu ketuk Instal.
+             (Catatan: Jika gagal instal karena bentrok tanda tangan versi lama, hapus/uninstall dulu aplikasi Presensi versi sebelumnya lalu instal ulang v1.1 ini.)
+          4. Buka aplikasi "Presensi PT. BARAK".
+          5. Saat diminta izin, pilih "Izinkan" untuk Akses Lokasi (GPS) dan Kamera agar absen selfie berjalan normal.
+          6. Login menggunakan ID Karyawan dan PIN yang diberikan admin.
+          EOF
+
+      - name: Upload artifact ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Presensi-PT-BARAK-v1.1
+          path: release-pkg/
+          retention-days: 30

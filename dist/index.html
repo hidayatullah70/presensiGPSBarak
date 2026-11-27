@@ -135,7 +135,7 @@
       </div>
     </div>
 
-    <div class="kartu">
+    <div class="kartu" id="kartuKamera">
       <div class="kamera" id="kamera">
         <video id="video" playsinline autoplay muted hidden></video>
         <img id="foto" alt="Foto selfie" hidden>
@@ -153,11 +153,17 @@
       </div>
     </div>
 
-    <div class="baris-tombol">
+    <div class="baris-tombol" id="areaTombolAbsen">
       <button class="tombol" id="btnMasuk" disabled>Absen Masuk</button>
       <button class="tombol" id="btnPulang" disabled>Absen Pulang</button>
     </div>
     <p class="redup kecil" style="text-align:center;margin-top:12px" id="petunjuk">Pastikan lokasi dalam radius dan foto sudah diambil.</p>
+    <div class="kartu" id="kartuSelesai" hidden style="text-align:center;padding:20px 16px">
+      <div class="ikon-hasil" style="margin-bottom:12px">✓</div>
+      <h2 style="margin:0 0 8px">ANDA SUDAH ABSEN MASUK &amp; PULANG..!</h2>
+      <p class="redup kecil" style="margin:0 0 16px">Presensi hari ini sudah lengkap. Terima kasih.</p>
+      <button class="tombol" id="btnKembaliLogin" type="button">Kembali ke Login</button>
+    </div>
   </section>
 
   <footer style="margin-top:24px;text-align:center;font-size:11.5px;color:var(--redup);opacity:0.85">
@@ -199,7 +205,7 @@
 <script>
 (function(){
   var $ = function(id){ return document.getElementById(id); };
-  var INFO = null, AKUN = null, POS = null, FOTO = '', stream = null, peta, penanda, akurasiLingkar;
+  var INFO = null, AKUN = null, POS = null, FOTO = '', stream = null, peta, penanda, akurasiLingkar, LOKASI = [], lapisanLokasi = null;
 
   // jam
   function tik(){ var d=new Date(); $('jam').textContent=d.toLocaleTimeString('id-ID',{hour12:false}); $('tanggal').textContent=d.toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long'}); }
@@ -213,12 +219,22 @@
   }
   function haversine(a,b,c,d){ var R=6371000,r=Math.PI/180,x=(c-a)*r,y=(d-b)*r,h=Math.sin(x/2)*Math.sin(x/2)+Math.cos(a*r)*Math.cos(c*r)*Math.sin(y/2)*Math.sin(y/2); return 2*R*Math.asin(Math.min(1,Math.sqrt(h))); }
 
-  function tampilHasil(ok, judul, isi){
+  var aksiTutupHasil = null;
+  function tampilHasil(ok, judul, isi, tombolTeks, saatTutup){
     $('ikonHasil').textContent = ok ? '✓' : '!';
     $('ikonHasil').className = 'ikon-hasil' + (ok ? '' : ' gagal');
-    $('judulHasil').textContent = judul; $('isiHasil').textContent = isi; $('hasil').hidden = false;
+    $('judulHasil').textContent = judul; $('isiHasil').textContent = isi;
+    $('btnTutupHasil').textContent = tombolTeks || 'Oke';
+    aksiTutupHasil = typeof saatTutup === 'function' ? saatTutup : null;
+    $('hasil').hidden = false;
   }
-  $('btnTutupHasil').onclick = function(){ $('hasil').hidden = true; };
+  $('btnTutupHasil').onclick = function(){
+    $('hasil').hidden = true;
+    var fn = aksiTutupHasil;
+    aksiTutupHasil = null;
+    $('btnTutupHasil').textContent = 'Oke';
+    if (fn) fn();
+  };
 
   // --- login ---
   try {
@@ -234,9 +250,16 @@
     $('btnLogin').disabled = true; $('btnLogin').innerHTML = '<span class="memuat"></span>';
     server('cekKaryawan',[id,pin]).then(function(r){
       if (r.error) { $('pesanLogin').textContent = r.error; return; }
+      var hari = r.hariIni || [];
+      if (hari.indexOf('Masuk') > -1 && hari.indexOf('Pulang') > -1) {
+        tampilHasil(true, 'ANDA SUDAH ABSEN MASUK & PULANG..!', r.nama + ' (' + r.id + ') telah menyelesaikan presensi hari ini.', 'Kembali ke Login', gantiAkun);
+        return;
+      }
       AKUN = { id:r.id, pin:pin, nama:r.nama };
-      $('namaKaryawan').textContent = r.nama; $('jabatan').textContent = r.jabatan + ' · ' + r.id;
-      setStatus(r.hariIni);
+      LOKASI = (r.lokasi && r.lokasi.length) ? r.lokasi : (INFO ? [{ kode: 'PUSAT', nama: INFO.kantor, lat: INFO.lat, lng: INFO.lng, radius: INFO.radius }] : []);
+      $('namaKantor').textContent = r.namaLokasi || (LOKASI[0] && LOKASI[0].nama) || (INFO && INFO.kantor) || 'Presensi';
+      $('namaKaryawan').textContent = r.nama; $('jabatan').textContent = r.jabatan + ' · ' + r.id + (r.namaLokasi ? ' · ' + r.namaLokasi : '');
+      setStatus(hari);
       $('layarLogin').hidden = true; $('layarAbsen').hidden = false;
       mulaiPeta(); ambilLokasi();
     }).catch(function(e){ $('pesanLogin').textContent = e; })
@@ -264,10 +287,19 @@
     // 3. Reset sesi & modal
     AKUN = null;
     HARI = [];
+    LOKASI = [];
+    if (lapisanLokasi) lapisanLokasi.clearLayers();
+    $('namaKantor').textContent = (INFO && INFO.kantor) || 'Presensi';
+    aksiTutupHasil = null;
+    $('btnTutupHasil').textContent = 'Oke';
     $('stMasuk').textContent = 'Belum';
     $('stPulang').textContent = 'Belum';
     $('modalGantiPin').hidden = true;
     $('hasil').hidden = true;
+    $('kartuKamera').hidden = false;
+    $('areaTombolAbsen').hidden = false;
+    $('petunjuk').hidden = false;
+    $('kartuSelesai').hidden = true;
     cekTombol();
 
     // 4. Kosongkan input ID & PIN (selalu bersih saat ganti akun)
@@ -285,6 +317,7 @@
     setTimeout(function(){ $('inId').focus(); }, 150);
   }
   $('btnKeluar').onclick = gantiAkun;
+  $('btnKembaliLogin').onclick = gantiAkun;
 
   // --- ganti pin mandiri ---
   $('btnBukaGantiPin').onclick = function(){
@@ -338,34 +371,73 @@
   };
 
   var HARI = [];
-  function setStatus(list){ HARI = list || []; $('stMasuk').textContent = HARI.indexOf('Masuk')>-1 ? 'Sudah ✓' : 'Belum'; $('stPulang').textContent = HARI.indexOf('Pulang')>-1 ? 'Sudah ✓' : 'Belum'; cekTombol(); }
+  function sudahLengkap(){ return HARI.indexOf('Masuk') > -1 && HARI.indexOf('Pulang') > -1; }
+  function setStatus(list){
+    HARI = list || [];
+    $('stMasuk').textContent = HARI.indexOf('Masuk')>-1 ? 'Sudah ✓' : 'Belum';
+    $('stPulang').textContent = HARI.indexOf('Pulang')>-1 ? 'Sudah ✓' : 'Belum';
+    var lengkap = sudahLengkap();
+    $('kartuKamera').hidden = lengkap;
+    $('areaTombolAbsen').hidden = lengkap;
+    $('petunjuk').hidden = lengkap;
+    $('kartuSelesai').hidden = !lengkap;
+    if (lengkap && stream) {
+      try { stream.getTracks().forEach(function(t){ t.stop(); }); } catch(e){}
+      stream = null;
+    }
+    cekTombol();
+  }
 
   // --- peta & lokasi ---
+  function cariLokasiClient(lat, lng){
+    var daftar = LOKASI.length ? LOKASI : (INFO ? [{ kode: 'PUSAT', nama: INFO.kantor, lat: INFO.lat, lng: INFO.lng, radius: INFO.radius }] : []);
+    var best = null;
+    daftar.forEach(function(lok){
+      var j = haversine(lok.lat, lok.lng, lat, lng);
+      var dlm = j <= lok.radius;
+      if (!best || (dlm && !best.dalam) || (dlm === best.dalam && j < best.jarak)) {
+        best = { lokasi: lok, jarak: j, dalam: dlm };
+      }
+    });
+    return best;
+  }
   function mulaiPeta(){
-    if (!window.L || !INFO) return;
+    if (!window.L || (!LOKASI.length && !INFO)) return;
+    if (!LOKASI.length && INFO) LOKASI = [{ kode: 'PUSAT', nama: INFO.kantor, lat: INFO.lat, lng: INFO.lng, radius: INFO.radius }];
+    var pusat = LOKASI[0];
     if (!peta) {
-      peta = L.map('peta',{zoomControl:false,attributionControl:true}).setView([INFO.lat, INFO.lng], 17);
+      peta = L.map('peta',{zoomControl:false,attributionControl:true}).setView([pusat.lat, pusat.lng], 17);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(peta);
-      L.circle([INFO.lat, INFO.lng],{radius:INFO.radius,color:'#32B23E',weight:2,fillOpacity:.15}).addTo(peta);
-      L.circleMarker([INFO.lat, INFO.lng],{radius:6,color:'#0F172A',fillColor:'#32B23E',fillOpacity:1,weight:2}).addTo(peta).bindTooltip(INFO.kantor);
-    } else {
-      setTimeout(function(){ peta.invalidateSize(); }, 200);
+      lapisanLokasi = L.layerGroup().addTo(peta);
     }
+    lapisanLokasi.clearLayers();
+    LOKASI.forEach(function(lok){
+      L.circle([lok.lat, lok.lng],{radius:lok.radius,color:'#32B23E',weight:2,fillOpacity:.15}).addTo(lapisanLokasi);
+      L.circleMarker([lok.lat, lok.lng],{radius:6,color:'#0F172A',fillColor:'#32B23E',fillOpacity:1,weight:2}).bindTooltip(lok.nama).addTo(lapisanLokasi);
+    });
+    if (LOKASI.length > 1) {
+      peta.fitBounds(L.latLngBounds(LOKASI.map(function(x){ return [x.lat, x.lng]; })).pad(.4), { maxZoom: 17 });
+    } else {
+      peta.setView([pusat.lat, pusat.lng], 17);
+    }
+    setTimeout(function(){ peta.invalidateSize(); }, 200);
   }
   function ambilLokasi(){
     var l = $('lencanaLokasi'); l.className = 'lencana'; l.textContent = 'Mencari lokasi…';
     if (!navigator.geolocation) { l.textContent = 'GPS tidak didukung'; return; }
     navigator.geolocation.getCurrentPosition(function(p){
       POS = { lat:p.coords.latitude, lng:p.coords.longitude, akurasi:p.coords.accuracy };
-      var jarak = INFO ? haversine(INFO.lat, INFO.lng, POS.lat, POS.lng) : 0;
-      var dalam = INFO && jarak <= INFO.radius;
+      var hasilLok = cariLokasiClient(POS.lat, POS.lng);
+      var target = hasilLok && hasilLok.lokasi;
+      var jarak = hasilLok ? hasilLok.jarak : 0;
+      var dalam = !!(hasilLok && hasilLok.dalam);
       l.className = 'lencana ' + (dalam ? 'ok' : 'jauh');
-      l.textContent = (dalam ? 'Dalam radius' : 'Di luar radius') + ' · ' + Math.round(jarak) + ' m (±' + Math.round(POS.akurasi) + ' m)';
-      if (peta) {
+      l.textContent = (dalam ? 'Dalam radius' : 'Di luar radius') + ' · ' + Math.round(jarak) + ' m (±' + Math.round(POS.akurasi) + ' m)' + (LOKASI.length > 1 && target ? ' · ' + target.nama : '');
+      if (peta && target) {
         var ll = [POS.lat, POS.lng];
         if (!penanda) { penanda = L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#2563EB',fillOpacity:1}).addTo(peta); akurasiLingkar = L.circle(ll,{radius:POS.akurasi,color:'#2563EB',weight:1,fillOpacity:.15}).addTo(peta); }
         else { penanda.setLatLng(ll); akurasiLingkar.setLatLng(ll).setRadius(POS.akurasi); }
-        peta.fitBounds(L.latLngBounds([ll,[INFO.lat,INFO.lng]]).pad(.6),{maxZoom:18});
+        peta.fitBounds(L.latLngBounds([ll,[target.lat,target.lng]]).pad(.6),{maxZoom:18});
       }
       cekTombol();
     }, function(err){
@@ -390,6 +462,7 @@
   }
 
   $('btnKamera').onclick = function(){
+    if (sudahLengkap()) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       fallbackKamera('Browser tidak mendukung streaming kamera.');
       return;
@@ -423,7 +496,7 @@
     $('btnFallbackFoto').onclick = function(){ $('inFotoFile').click(); };
   }
 
-  $('btnPilihFoto').onclick = function(){ $('inFotoFile').click(); };
+  $('btnPilihFoto').onclick = function(){ if (sudahLengkap()) return; $('inFotoFile').click(); };
 
   $('inFotoFile').onchange = function(){
     var file = this.files && this.files[0];
@@ -488,7 +561,11 @@
       .then(function(r){
         if (!r.ok) return tampilHasil(false,'Belum bisa absen', r.pesan);
         HARI.push(jenis); setStatus(HARI);
-        tampilHasil(true, jenis + ' tercatat ' + r.jam, r.nama + ' · ' + r.status + (r.telat ? ' (' + r.telat + ' menit)' : '') + ' · ' + r.jarak + ' m dari kantor');
+        if (sudahLengkap()) {
+          tampilHasil(true, 'ANDA SUDAH ABSEN MASUK & PULANG..!', jenis + ' tercatat ' + r.jam + ' · ' + r.nama + ' · ' + r.status + ' · ' + r.jarak + ' m dari ' + (r.lokasi || 'kantor'), 'Kembali ke Login', gantiAkun);
+        } else {
+          tampilHasil(true, jenis + ' tercatat ' + r.jam, r.nama + ' · ' + r.status + (r.telat ? ' (' + r.telat + ' menit)' : '') + ' · ' + r.jarak + ' m dari ' + (r.lokasi || 'kantor'));
+        }
         if (stream) { stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
       })
       .catch(function(e){ tampilHasil(false,'Gagal terhubung', e); })
