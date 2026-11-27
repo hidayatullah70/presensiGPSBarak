@@ -49,6 +49,10 @@ function doGet(e) {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
 
+function include_(nama) {
+  return HtmlService.createHtmlOutputFromFile(nama).getContent();
+}
+
 // ===================== Setup otomatis =====================
 function setup() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();

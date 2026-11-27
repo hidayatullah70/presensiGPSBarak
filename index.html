@@ -116,8 +116,9 @@
     <div class="kartu">
       <div class="salam">
         <div><h2 id="namaKaryawan">-</h2><span class="redup kecil" id="jabatan">-</span></div>
-        <div style="display:flex;gap:10px;align-items:center">
+        <div style="display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
           <button class="tautan" id="btnBukaGantiPin" type="button" style="font-size:12px">Ganti PIN</button>
+          <button class="tautan" id="btnRekap" type="button" style="font-size:12px">Rekap Presensi</button>
           <button class="tautan" id="btnKeluar" style="font-size:12px;opacity:0.8">Ganti akun</button>
         </div>
       </div>
@@ -162,6 +163,7 @@
       <div class="ikon-hasil" style="margin-bottom:12px">✓</div>
       <h2 style="margin:0 0 8px">ANDA SUDAH ABSEN MASUK &amp; PULANG..!</h2>
       <p class="redup kecil" style="margin:0 0 16px">Presensi hari ini sudah lengkap. Terima kasih.</p>
+      <button class="tombol garis" id="btnRekapSelesai" type="button" style="margin-bottom:8px">Rekap Presensi</button>
       <button class="tombol" id="btnKembaliLogin" type="button">Kembali ke Login</button>
     </div>
   </section>
@@ -176,6 +178,7 @@
     <div class="ikon-hasil" id="ikonHasil">✓</div>
     <h2 id="judulHasil">Berhasil</h2>
     <p class="redup" id="isiHasil"></p>
+    <button class="tombol garis" id="btnRekapHasil" type="button" hidden style="margin-bottom:8px">Rekap Presensi</button>
     <button class="tombol" id="btnTutupHasil">Oke</button>
   </div>
 </div>
@@ -220,10 +223,11 @@
   function haversine(a,b,c,d){ var R=6371000,r=Math.PI/180,x=(c-a)*r,y=(d-b)*r,h=Math.sin(x/2)*Math.sin(x/2)+Math.cos(a*r)*Math.cos(c*r)*Math.sin(y/2)*Math.sin(y/2); return 2*R*Math.asin(Math.min(1,Math.sqrt(h))); }
 
   var aksiTutupHasil = null;
-  function tampilHasil(ok, judul, isi, tombolTeks, saatTutup){
+  function tampilHasil(ok, judul, isi, tombolTeks, saatTutup, tampilRekap){
     $('ikonHasil').textContent = ok ? '✓' : '!';
     $('ikonHasil').className = 'ikon-hasil' + (ok ? '' : ' gagal');
     $('judulHasil').textContent = judul; $('isiHasil').textContent = isi;
+    $('btnRekapHasil').hidden = !tampilRekap;
     $('btnTutupHasil').textContent = tombolTeks || 'Oke';
     aksiTutupHasil = typeof saatTutup === 'function' ? saatTutup : null;
     $('hasil').hidden = false;
@@ -232,6 +236,7 @@
     $('hasil').hidden = true;
     var fn = aksiTutupHasil;
     aksiTutupHasil = null;
+    $('btnRekapHasil').hidden = true;
     $('btnTutupHasil').textContent = 'Oke';
     if (fn) fn();
   };
@@ -252,7 +257,8 @@
       if (r.error) { $('pesanLogin').textContent = r.error; return; }
       var hari = r.hariIni || [];
       if (hari.indexOf('Masuk') > -1 && hari.indexOf('Pulang') > -1) {
-        tampilHasil(true, 'ANDA SUDAH ABSEN MASUK & PULANG..!', r.nama + ' (' + r.id + ') telah menyelesaikan presensi hari ini.', 'Kembali ke Login', gantiAkun);
+        AKUN = { id:r.id, pin:pin, nama:r.nama };
+        tampilHasil(true, 'ANDA SUDAH ABSEN MASUK & PULANG..!', r.nama + ' (' + r.id + ') telah menyelesaikan presensi hari ini.', 'Kembali ke Login', gantiAkun, true);
         return;
       }
       AKUN = { id:r.id, pin:pin, nama:r.nama };
@@ -291,6 +297,8 @@
     if (lapisanLokasi) lapisanLokasi.clearLayers();
     $('namaKantor').textContent = (INFO && INFO.kantor) || 'Presensi';
     aksiTutupHasil = null;
+    $('btnRekapHasil').hidden = true;
+    if (window.tutupRekapKaryawan) window.tutupRekapKaryawan();
     $('btnTutupHasil').textContent = 'Oke';
     $('stMasuk').textContent = 'Belum';
     $('stPulang').textContent = 'Belum';
@@ -318,6 +326,10 @@
   }
   $('btnKeluar').onclick = gantiAkun;
   $('btnKembaliLogin').onclick = gantiAkun;
+  function bukaRekap(){ if (AKUN && window.bukaRekapKaryawan) window.bukaRekapKaryawan(AKUN); }
+  $('btnRekap').onclick = bukaRekap;
+  $('btnRekapSelesai').onclick = bukaRekap;
+  $('btnRekapHasil').onclick = bukaRekap;
 
   // --- ganti pin mandiri ---
   $('btnBukaGantiPin').onclick = function(){
@@ -562,7 +574,7 @@
         if (!r.ok) return tampilHasil(false,'Belum bisa absen', r.pesan);
         HARI.push(jenis); setStatus(HARI);
         if (sudahLengkap()) {
-          tampilHasil(true, 'ANDA SUDAH ABSEN MASUK & PULANG..!', jenis + ' tercatat ' + r.jam + ' · ' + r.nama + ' · ' + r.status + ' · ' + r.jarak + ' m dari ' + (r.lokasi || 'kantor'), 'Kembali ke Login', gantiAkun);
+          tampilHasil(true, 'ANDA SUDAH ABSEN MASUK & PULANG..!', jenis + ' tercatat ' + r.jam + ' · ' + r.nama + ' · ' + r.status + ' · ' + r.jarak + ' m dari ' + (r.lokasi || 'kantor'), 'Kembali ke Login', gantiAkun, true);
         } else {
           tampilHasil(true, jenis + ' tercatat ' + r.jam, r.nama + ' · ' + r.status + (r.telat ? ' (' + r.telat + ' menit)' : '') + ' · ' + r.jarak + ' m dari ' + (r.lokasi || 'kantor'));
         }
@@ -575,5 +587,6 @@
   $('btnPulang').onclick = function(){ kirim('Pulang'); };
 })();
 </script>
+<?!= include_('rekap_karyawan') ?>
 </body>
 </html>
