@@ -168,8 +168,12 @@ function setupLokasi_(ss) {
   pastikanHeaderKolom_(l, 9, 'Jam Pulang');
   l.getRange('C:E').setNumberFormat('@');
   l.getRange('G:I').setNumberFormat('@');
-  pastikanHeaderKolom_(ss.getSheetByName(SHEET_KARYAWAN), 6, 'Lokasi');
-  pastikanHeaderKolom_(ss.getSheetByName(SHEET_PRESENSI), 14, 'Lokasi');
+  var shKar = ss.getSheetByName(SHEET_KARYAWAN);
+  pastikanHeaderKolom_(shKar, 6, 'Lokasi');
+  if (shKar) shKar.getRange('A:A').setNumberFormat('@');
+  var shPre = ss.getSheetByName(SHEET_PRESENSI);
+  pastikanHeaderKolom_(shPre, 14, 'Lokasi');
+  if (shPre) shPre.getRange('C:C').setNumberFormat('@');
 }
 
 /** Jalankan sekali untuk sheet yang sudah ada agar siap memakai fitur multi-lokasi klien. */

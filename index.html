@@ -103,7 +103,7 @@
     <p class="redup kecil" style="margin:0">Pakai ID karyawan dan PIN dari admin.</p>
     <form id="formLogin" autocomplete="off">
       <label for="inId">ID Karyawan</label>
-      <input id="inId" type="text" autocomplete="off" autocapitalize="characters" placeholder="isi ID Karyawan" required>
+      <input id="inId" type="text" inputmode="numeric" autocomplete="off" autocapitalize="characters" placeholder="Contoh: 280700001" required>
       <label for="inPin">PIN</label>
       <input id="inPin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="••••" required>
       <p id="pesanLogin" class="kecil" style="color:var(--merah);min-height:20px"></p>
@@ -574,9 +574,9 @@
         if (!r.ok) return tampilHasil(false,'Belum bisa absen', r.pesan);
         HARI.push(jenis); setStatus(HARI);
         if (sudahLengkap()) {
-          tampilHasil(true, 'ANDA SUDAH ABSEN MASUK & PULANG..!', jenis + ' tercatat ' + r.jam + ' · ' + r.nama + ' · ' + r.status + ' · ' + r.jarak + ' m dari ' + (r.lokasi || 'kantor'), 'Kembali ke Login', gantiAkun, true);
+          tampilHasil(true, jenis + ' tercatat ' + r.jam, r.nama + ' · ' + r.status + ' · ' + r.jarak + ' m dari ' + (r.lokasi || 'kantor'), 'Oke', gantiAkun, true);
         } else {
-          tampilHasil(true, jenis + ' tercatat ' + r.jam, r.nama + ' · ' + r.status + (r.telat ? ' (' + r.telat + ' menit)' : '') + ' · ' + r.jarak + ' m dari ' + (r.lokasi || 'kantor'));
+          tampilHasil(true, jenis + ' tercatat ' + r.jam, r.nama + ' · ' + r.status + (r.telat ? ' (' + r.telat + ' menit)' : '') + ' · ' + r.jarak + ' m dari ' + (r.lokasi || 'kantor'), 'Oke', gantiAkun, false);
         }
         if (stream) { stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
       })

@@ -69,6 +69,7 @@ function setup() {
     k.appendRow(['ID', 'Nama', 'Jabatan', 'PIN', 'Aktif', 'Lokasi']);
     k.appendRow(['K001', 'Budi Santoso', 'Staf Gudang', '1234', 'ya', 'PUSAT']);
     k.appendRow(['K002', 'Siti Rahma', 'Admin', '5678', 'ya', 'PUSAT']);
+    k.getRange('A:A').setNumberFormat('@');
     k.getRange('D:D').setNumberFormat('@');
     gayaHeader_(k, 6);
   }
@@ -78,7 +79,7 @@ function setup() {
     p.appendRow(KOLOM_PRESENSI);
     gayaHeader_(p, KOLOM_PRESENSI.length);
     p.getRange('A:A').setNumberFormat('yyyy-mm-dd hh:mm:ss');
-    p.getRange('B:B').setNumberFormat('@');
+    p.getRange('B:C').setNumberFormat('@');
   }
 
   var s = ss.getSheetByName(SHEET_PENGATURAN) || ss.insertSheet(SHEET_PENGATURAN);
@@ -115,7 +116,7 @@ function bacaPengaturan_() {
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_PENGATURAN);
   var cfg = {};
   if (!sh) return cfg;
-  sh.getDataRange().getValues().slice(1).forEach(function (r) { if (r[0]) cfg[String(r[0]).trim()] = String(r[1]).trim(); });
+  sh.getDataRange().getDisplayValues().slice(1).forEach(function (r) { if (r[0]) cfg[String(r[0]).trim()] = String(r[1]).trim(); });
   return cfg;
 }
 function simpanPengaturan_(kunci, nilai) {
@@ -126,6 +127,14 @@ function simpanPengaturan_(kunci, nilai) {
 }
 
 // ===================== Logika murni (bisa diuji di Node) =====================
+function normId_(id) {
+  var s = String(id == null ? '' : id).trim().toUpperCase();
+  return /^\d+$/.test(s) ? s.replace(/^0+(?=\d)/, '') : s;
+}
+function samaId_(a, b) {
+  return !!normId_(a) && normId_(a) === normId_(b);
+}
+
 /** Jarak dua titik (meter) dengan rumus haversine. */
 function haversine_(lat1, lng1, lat2, lng2) {
   var R = 6371000, rad = Math.PI / 180;
@@ -153,7 +162,7 @@ function validasi_(data, cfg, riwayatHariIni, daftarLokasi) {
   if (data.akurasi && data.akurasi > akurasiMaks) return 'Sinyal GPS kurang akurat (±' + Math.round(data.akurasi) + ' m). Pindah ke area terbuka lalu coba lagi.';
   var daftar = (daftarLokasi && daftarLokasi.length) ? daftarLokasi : [lokasiDefault_(cfg)];
   var cocok = cariLokasiTerdekat_(data.lat, data.lng, daftar);
-  if (!cocok.dalamRadius) return 'Kamu berada ' + Math.round(cocok.jarak) + ' m dari ' + (cocok.lokasi.nama || cfg.nama_kantor || 'lokasi penempatan') + '. Batas radius ' + cocok.lokasi.radius + ' m.';
+  if (!cocok.dalamRadius) return 'Belum bisa absen ' + data.jenis.toLowerCase() + ' karena radius tidak sesuai lokasi (' + Math.round(cocok.jarak) + ' m dari ' + (cocok.lokasi.nama || cfg.nama_kantor || 'lokasi penempatan') + ', batas ' + cocok.lokasi.radius + ' m).';
   if (riwayatHariIni.indexOf(data.jenis) > -1) return 'Kamu sudah presensi ' + data.jenis.toLowerCase() + ' hari ini.';
   if (data.jenis === 'Pulang' && riwayatHariIni.indexOf('Masuk') < 0) return 'Belum ada presensi masuk hari ini.';
   if (String(cfg.wajib_foto).toLowerCase() === 'ya' && !data.foto) return 'Foto selfie wajib diambil.';
@@ -189,7 +198,7 @@ function cariKaryawan_(id, pin) {
 
   var v = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_KARYAWAN).getDataRange().getDisplayValues();
   for (var i = 1; i < v.length; i++) {
-    if (String(v[i][0]).trim().toUpperCase() === idBersih) {
+    if (samaId_(v[i][0], idBersih)) {
       if (String(v[i][4]).toLowerCase() === 'tidak') return { error: 'Akun nonaktif. Hubungi admin.' };
       if (String(v[i][3]).trim() !== pinBersih) {
         cache.put(kunciGagal, String(jumlahGagal + 1), 900); // Kunci selama 15 menit (900 detik)
@@ -227,7 +236,7 @@ function riwayatHariIni_(id) {
   if (n < 2) return [];
   var mulai = Math.max(2, n - 1500); // cukup cek baris terbaru agar cepat
   var v = sh.getRange(mulai, 1, n - mulai + 1, 5).getDisplayValues();
-  return v.filter(function (r) { return r[1] === tgl && String(r[2]).toUpperCase() === String(id).toUpperCase(); })
+  return v.filter(function (r) { return r[1] === tgl && samaId_(r[2], id); })
     .map(function (r) { return r[4]; });
 }
 
@@ -264,9 +273,10 @@ function absen(data) {
     }
 
     SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_PRESENSI).appendRow([
-      now, Utilities.formatDate(now, tz, 'yyyy-MM-dd'), k.id, k.nama, data.jenis, st.status, st.telat,
+      now, Utilities.formatDate(now, tz, 'yyyy-MM-dd'), "'" + String(k.id).trim(), k.nama, data.jenis, st.status, st.telat,
       jarak, Math.round(data.akurasi), data.lat, data.lng, urlFoto, String(data.perangkat || '').slice(0, 120), namaLokasi
     ]);
+    SpreadsheetApp.flush();
     return { ok: true, nama: k.nama, jenis: data.jenis, status: st.status, telat: st.telat, jarak: jarak, lokasi: namaLokasi, jam: Utilities.formatDate(now, tz, 'HH:mm') };
   } finally {
     lock.releaseLock();
@@ -303,7 +313,7 @@ function gantiPin(data) {
     var v = sh.getDataRange().getDisplayValues();
 
     for (var i = 1; i < v.length; i++) {
-      if (String(v[i][0]).trim().toUpperCase() === idBersih) {
+      if (samaId_(v[i][0], idBersih)) {
         if (String(v[i][4]).toLowerCase() === 'tidak') {
           return { ok: false, pesan: 'Akun nonaktif. Hubungi admin.' };
         }
@@ -361,12 +371,12 @@ function olahRekap_(karyawan, baris, mode) {
     return {
       mode: 'hari',
       baris: karyawan.map(function (k) {
-        var m = baris.filter(function (r) { return r[2] === k.id && r[4] === 'Masuk'; })[0];
-        var p = baris.filter(function (r) { return r[2] === k.id && r[4] === 'Pulang'; })[0];
+        var m = baris.filter(function (r) { return samaId_(r[2], k.id) && r[4] === 'Masuk'; })[0];
+        var p = baris.filter(function (r) { return samaId_(r[2], k.id) && r[4] === 'Pulang'; })[0];
         return {
           id: k.id, nama: k.nama, jabatan: k.jabatan,
           lokasi: (m && m[13]) || (p && p[13]) || k.lokasi || '-',
-          masuk: m ? m[0].slice(11, 16) : '', pulang: p ? p[0].slice(11, 16) : '',
+          masuk: m ? ekstrakJam_(m[0]) : '', pulang: p ? ekstrakJam_(p[0]) : '',
           status: m ? m[5] : 'Belum hadir', telat: m ? +m[6] : 0, jarak: m ? +m[7] : '', foto: m ? m[11] : '', fotoPulang: p ? p[11] : ''
         };
       })
@@ -375,7 +385,7 @@ function olahRekap_(karyawan, baris, mode) {
   return {
     mode: 'bulan',
     baris: karyawan.map(function (k) {
-      var milik = baris.filter(function (r) { return r[2] === k.id && r[4] === 'Masuk'; });
+      var milik = baris.filter(function (r) { return samaId_(r[2], k.id) && r[4] === 'Masuk'; });
       var hari = {};
       milik.forEach(function (r) { hari[r[1]] = r[5]; });
       var tgl = Object.keys(hari);
@@ -386,7 +396,7 @@ function olahRekap_(karyawan, baris, mode) {
         tepat: tgl.filter(function (t) { return hari[t] === 'Tepat Waktu'; }).length,
         telat: tgl.filter(function (t) { return hari[t] === 'Telat'; }).length,
         totalTelat: milik.reduce(function (s, r) { return s + (+r[6] || 0); }, 0),
-        pulangCepat: baris.filter(function (r) { return r[2] === k.id && r[5] === 'Pulang Cepat'; }).length
+        pulangCepat: baris.filter(function (r) { return samaId_(r[2], k.id) && r[5] === 'Pulang Cepat'; }).length
       };
     })
   };
@@ -401,4 +411,4 @@ function dataMentah(kunci, mode, nilai) {
 }
 
 // Ekspor untuk pengujian di Node (diabaikan oleh Apps Script)
-if (typeof module !== 'undefined') module.exports = { haversine_: haversine_, hitungStatus_: hitungStatus_, validasi_: validasi_, olahRekap_: olahRekap_, keMenit_: keMenit_ };
+if (typeof module !== 'undefined') module.exports = { haversine_: haversine_, hitungStatus_: hitungStatus_, validasi_: validasi_, olahRekap_: olahRekap_, keMenit_: keMenit_, normId_: normId_, samaId_: samaId_ };

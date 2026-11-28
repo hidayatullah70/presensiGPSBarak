@@ -18,8 +18,7 @@ function olahRekapKaryawan_(id, baris, bulan) {
 
   (baris || []).forEach(function (r) {
     var tgl = String(r[1] || '').trim();
-    var rId = String(r[2] || '').trim().toUpperCase();
-    if (!tgl || rId !== idBersih || tgl.slice(0, 7) !== bln) return;
+    if (!tgl || !samaId_(r[2], idBersih) || tgl.slice(0, 7) !== bln) return;
 
     var jenis = String(r[4] || '').trim();
     if (!harian[tgl]) {
