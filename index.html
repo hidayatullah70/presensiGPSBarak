@@ -149,7 +149,7 @@
         <img id="foto" alt="Foto selfie" hidden>
         <div class="bingkai" id="bingkai" hidden></div>
         <div class="info" id="infoKamera">
-          Kamera belum aktif.<br><br>
+          <span id="teksInfoKamera">Kamera belum aktif.</span><br><br>
           <button class="tombol garis" id="btnKamera" type="button" style="width:auto;padding:10px 16px;margin:4px">Nyalakan kamera</button>
           <button class="tombol" id="btnPilihFoto" type="button" style="width:auto;padding:10px 16px;margin:4px">Ambil / Pilih Foto</button>
         </div>
@@ -225,7 +225,8 @@
 (function(){
   var $ = function(id){ return document.getElementById(id); };
   var NATIVE = (typeof window !== 'undefined' && window.BarakSecurity) ? window.BarakSecurity : null;
-  var INFO = null, AKUN = null, POS = null, SEC = null, FOTO = '', stream = null, peta, penanda, akurasiLingkar, LOKASI = [], lapisanLokasi = null, retryGpsTimer = null, blokirApk = false;
+  var HAS_NATIVE_CAM = !!(NATIVE && typeof NATIVE.openRealtimeCamera === 'function' && typeof NATIVE.pollCapturedPhoto === 'function');
+  var INFO = null, AKUN = null, POS = null, SEC = null, FOTO = '', stream = null, peta, penanda, akurasiLingkar, LOKASI = [], lapisanLokasi = null, retryGpsTimer = null, pollFotoTimer = null, blokirApk = false;
 
   // jam
   function tik(){ var d=new Date(); $('jam').textContent=d.toLocaleTimeString('id-ID',{hour12:false}); $('tanggal').textContent=d.toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long'}); }
@@ -376,6 +377,8 @@
     POS = null;
     SEC = null;
     if (retryGpsTimer) { clearTimeout(retryGpsTimer); retryGpsTimer = null; }
+    if (pollFotoTimer) { clearTimeout(pollFotoTimer); pollFotoTimer = null; }
+    if (HAS_NATIVE_CAM) tampilInfoKamera('Kamera siap digunakan.');
     if (lapisanLokasi) lapisanLokasi.clearLayers();
     $('namaKantor').textContent = (INFO && INFO.kantor) || 'Presensi';
     aksiTutupHasil = null;
@@ -580,6 +583,82 @@
   };
 
   // --- kamera ---
+  function tampilInfoKamera(pesan, sedangMemuat){
+    $('teksInfoKamera').innerHTML = sedangMemuat ? (pesan + '<br><br><span class="memuat"></span>') : (pesan || (HAS_NATIVE_CAM ? 'Kamera siap digunakan.' : 'Kamera belum aktif.'));
+    $('btnKamera').hidden = !!sedangMemuat;
+    if (HAS_NATIVE_CAM) {
+      $('btnKamera').className = 'tombol';
+      $('btnKamera').textContent = 'Ambil Foto Selfie';
+      $('btnPilihFoto').hidden = true;
+    } else {
+      $('btnKamera').className = 'tombol garis';
+      $('btnKamera').textContent = 'Nyalakan kamera';
+      $('btnPilihFoto').hidden = !!NATIVE || !!sedangMemuat;
+    }
+  }
+  function terapkanFotoDataUrl(dataUrl){
+    var img = new Image();
+    img.onload = function(){
+      var c = $('kanvas');
+      var lebar = 480;
+      var tinggi = Math.round(lebar * (img.height / img.width || 4/3));
+      c.width = lebar; c.height = tinggi;
+      var x = c.getContext('2d');
+      x.drawImage(img, 0, 0, lebar, tinggi);
+      x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(0, tinggi-28, lebar, 28);
+      x.fillStyle = '#fff'; x.font = '14px sans-serif';
+      x.fillText(new Date().toLocaleString('id-ID') + (AKUN ? ' · ' + AKUN.id : ''), 10, tinggi-9);
+      FOTO = c.toDataURL('image/jpeg', .78);
+      $('foto').src = FOTO; $('foto').hidden = false;
+      $('video').hidden = true; $('bingkai').hidden = true;
+      $('infoKamera').hidden = true; $('aksiKamera').hidden = false;
+      $('btnFoto').hidden = HAS_NATIVE_CAM;
+      $('btnFoto').disabled = true; $('btnUlangFoto').disabled = false;
+      cekTombol();
+    };
+    img.src = dataUrl;
+  }
+  function pollFotoNative(sisa){
+    try {
+      var res = JSON.parse(NATIVE.pollCapturedPhoto());
+      if (res.status === 'READY' && res.dataUrl) {
+        terapkanFotoDataUrl(res.dataUrl);
+        return;
+      }
+      if (res.status === 'CANCELLED') {
+        tampilInfoKamera('Pengambilan foto dibatalkan.');
+        return;
+      }
+      if (res.status === 'ERROR') {
+        tampilInfoKamera(res.pesan || 'Gagal mengambil foto.');
+        return;
+      }
+      if (sisa > 0) {
+        pollFotoTimer = setTimeout(function(){ pollFotoNative(sisa - 1); }, 400);
+      } else {
+        tampilInfoKamera('Waktu ambil foto habis. Silakan coba lagi.');
+      }
+    } catch (e) {
+      tampilInfoKamera('Gagal membaca hasil kamera.');
+    }
+  }
+  function bukaKameraNative(){
+    if (sudahLengkap()) return;
+    if (pollFotoTimer) { clearTimeout(pollFotoTimer); pollFotoTimer = null; }
+    try {
+      var res = JSON.parse(NATIVE.openRealtimeCamera());
+      if (!res.ok) {
+        tampilInfoKamera(res.pesan || 'Gagal membuka kamera HP.');
+        return;
+      }
+      tampilInfoKamera('Membuka kamera HP…', true);
+      pollFotoNative(150);
+    } catch (e) {
+      tampilInfoKamera('Gagal membuka kamera perangkat.');
+    }
+  }
+  if (HAS_NATIVE_CAM) tampilInfoKamera('Kamera siap digunakan.');
+
   function mulaiStream(s){
     stream = s;
     var v = $('video');
@@ -593,13 +672,14 @@
     };
   }
 
-  $('btnKamera').onclick = function(){
+  function nyalakanKameraWeb(){
     if (sudahLengkap()) return;
+    if (HAS_NATIVE_CAM) { bukaKameraNative(); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       fallbackKamera('Browser tidak mendukung streaming kamera.');
       return;
     }
-    $('infoKamera').innerHTML = 'Menghubungkan ke kamera…<br><br><span class="memuat"></span>';
+    tampilInfoKamera('Menghubungkan ke kamera…', true);
 
     // Coba 1: facingMode 'user' (optimal untuk HP)
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })
@@ -612,25 +692,27 @@
             var err = err2 || err1;
             var kode = err.name || 'Error';
             var detail = err.message || '';
-            var pesan = 'Gagal mengakses webcam (' + kode + (detail ? ': ' + detail : '') + ').';
+            var pesan = 'Gagal mengakses kamera (' + kode + (detail ? ': ' + detail : '') + ').';
             if (kode === 'NotReadableError' || kode === 'TrackStartError') {
-              pesan = 'Webcam terkunci atau dipakai aplikasi lain (Zoom/WA/Meet). Tekan Fn+F8 atau cek penutup webcam laptop.';
+              pesan = 'Kamera terkunci atau dipakai aplikasi lain (Zoom/WA/Meet).';
             } else if (kode === 'NotAllowedError') {
-              pesan = 'Izin kamera ditolak oleh browser/sistem Windows.';
+              pesan = 'Izin kamera ditolak oleh browser/perangkat.';
             }
             fallbackKamera(pesan);
           });
       });
-  };
+  }
+  $('btnKamera').onclick = nyalakanKameraWeb;
 
   function fallbackKamera(alasan){
+    tampilInfoKamera(alasan);
     if (NATIVE) {
-      $('infoKamera').innerHTML = alasan + '<br><br><button class="tombol garis" id="btnFallbackKamera" type="button" style="width:auto;padding:10px 18px">Coba Nyalakan Kamera</button>';
-      $('btnFallbackKamera').onclick = function(){ $('btnKamera').click(); };
-      return;
+      $('btnKamera').textContent = 'Coba Nyalakan Kamera';
+    } else {
+      $('btnKamera').hidden = true;
+      $('btnPilihFoto').hidden = false;
+      $('btnPilihFoto').textContent = 'Ambil / Pilih Foto Langsung';
     }
-    $('infoKamera').innerHTML = alasan + '<br><br><button class="tombol" id="btnFallbackFoto" type="button" style="width:auto;padding:10px 18px">Ambil / Pilih Foto Langsung</button>';
-    $('btnFallbackFoto').onclick = function(){ $('inFotoFile').click(); };
   }
 
   $('btnPilihFoto').onclick = function(){ if (sudahLengkap() || NATIVE) return; $('inFotoFile').click(); };
@@ -639,27 +721,7 @@
     var file = this.files && this.files[0];
     if (!file) return;
     var reader = new FileReader();
-    reader.onload = function(ev){
-      var img = new Image();
-      img.onload = function(){
-        var c = $('kanvas');
-        var lebar = 480;
-        var tinggi = Math.round(lebar * (img.height / img.width || 4/3));
-        c.width = lebar; c.height = tinggi;
-        var x = c.getContext('2d');
-        x.drawImage(img, 0, 0, lebar, tinggi);
-        x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(0, tinggi-28, lebar, 28);
-        x.fillStyle = '#fff'; x.font = '14px sans-serif';
-        x.fillText(new Date().toLocaleString('id-ID') + (AKUN ? ' · ' + AKUN.id : ''), 10, tinggi-9);
-        FOTO = c.toDataURL('image/jpeg', .72);
-        $('foto').src = FOTO; $('foto').hidden = false;
-        $('video').hidden = true; $('bingkai').hidden = true;
-        $('infoKamera').hidden = true; $('aksiKamera').hidden = false;
-        $('btnFoto').disabled = true; $('btnUlangFoto').disabled = false;
-        cekTombol();
-      };
-      img.src = ev.target.result;
-    };
+    reader.onload = function(ev){ terapkanFotoDataUrl(ev.target.result); };
     reader.readAsDataURL(file);
   };
 
@@ -677,7 +739,10 @@
     FOTO = '';
     $('foto').hidden = true;
     $('inFotoFile').value = '';
-    if (stream) {
+    if (HAS_NATIVE_CAM) {
+      tampilInfoKamera('Ambil ulang foto selfie.');
+      $('infoKamera').hidden = false; $('aksiKamera').hidden = true;
+    } else if (stream) {
       $('video').hidden = false; $('bingkai').hidden = false; $('btnFoto').disabled = false; $('btnUlangFoto').disabled = true;
     } else {
       $('infoKamera').hidden = false; $('aksiKamera').hidden = true;

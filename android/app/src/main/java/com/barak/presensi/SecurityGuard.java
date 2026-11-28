@@ -3,16 +3,22 @@ package com.barak.presensi;
 import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.media.ExifInterface;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import androidx.core.content.ContextCompat;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -40,12 +46,20 @@ public class SecurityGuard {
         "com.lerist.fakelocation", "org.hola.gpslocation", "com.theappninjas.fakegpsjoystick"
     };
 
+    public interface CameraLauncher {
+        void launchRealtimeCamera();
+    }
+
     private final Context context;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private LocationManager locationManager;
+    private CameraLauncher cameraLauncher;
     private volatile Location lastValidLocation;
     private volatile long lastLocationWallMs = 0L;
     private volatile boolean mockLocationDetected = false;
+    private volatile String photoStatus = "IDLE";
+    private volatile String photoDataUrl = "";
+    private volatile String photoError = "";
 
     private final LocationListener listener = new LocationListener() {
         @Override
@@ -243,6 +257,107 @@ public class SecurityGuard {
                 .put("isRooted", false).put("isMock", false).put("sumber", "APK_NATIVE_V12").toString();
         } catch (Exception e) {
             return jsonErr("SIGN_ERROR", "Gagal memvalidasi tanda tangan perangkat.", false, false);
+        }
+    }
+
+    public void setCameraLauncher(CameraLauncher launcher) {
+        this.cameraLauncher = launcher;
+    }
+
+    public void onCameraCancelled() {
+        photoDataUrl = "";
+        photoError = "";
+        photoStatus = "CANCELLED";
+    }
+
+    public void onCameraError(String pesan) {
+        photoDataUrl = "";
+        photoError = pesan == null ? "Gagal membuka kamera." : pesan;
+        photoStatus = "ERROR";
+    }
+
+    public void onCameraFileReady(File photoFile) {
+        Bitmap decoded = null, rotated = null, scaled = null;
+        try {
+            String path = photoFile.getAbsolutePath();
+            int angle = 0;
+            try {
+                ExifInterface exif = new ExifInterface(path);
+                int ori = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                if (ori == ExifInterface.ORIENTATION_ROTATE_90) angle = 90;
+                else if (ori == ExifInterface.ORIENTATION_ROTATE_180) angle = 180;
+                else if (ori == ExifInterface.ORIENTATION_ROTATE_270) angle = 270;
+            } catch (Exception ignored) {}
+
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(path, opts);
+            int sample = 1;
+            while ((opts.outWidth / sample) > 960 || (opts.outHeight / sample) > 960) sample *= 2;
+            opts.inJustDecodeBounds = false;
+            opts.inSampleSize = sample;
+            decoded = BitmapFactory.decodeFile(path, opts);
+            if (decoded == null) {
+                onCameraError("Gagal membaca foto kamera.");
+                return;
+            }
+            if (angle != 0) {
+                Matrix m = new Matrix();
+                m.postRotate(angle);
+                rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.getWidth(), decoded.getHeight(), m, true);
+            } else {
+                rotated = decoded;
+            }
+            int w = rotated.getWidth(), h = rotated.getHeight();
+            int targetW = Math.min(480, w);
+            int targetH = Math.max(1, Math.round(targetW * ((float) h / (float) w)));
+            scaled = (w > targetW) ? Bitmap.createScaledBitmap(rotated, targetW, targetH, true) : rotated;
+
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            scaled.compress(Bitmap.CompressFormat.JPEG, 78, out);
+            photoDataUrl = "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+            photoError = "";
+            photoStatus = "READY";
+        } catch (Exception e) {
+            onCameraError("Gagal memproses foto kamera.");
+        } finally {
+            if (scaled != null && scaled != rotated) scaled.recycle();
+            if (rotated != null && rotated != decoded) rotated.recycle();
+            if (decoded != null && !decoded.isRecycled()) decoded.recycle();
+            try { if (photoFile != null && photoFile.exists()) photoFile.delete(); } catch (Exception ignored) {}
+        }
+    }
+
+    @JavascriptInterface
+    public String openRealtimeCamera() {
+        if (detectRoot()) return jsonErr("ROOT_DETECTED", "Akses ditolak: Perangkat terdeteksi Root / dimodifikasi.", true, false);
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            return jsonErr("NO_CAMERA_PERMISSION", "Izin kamera belum aktif. Izinkan Kamera di Pengaturan Android.", false, false);
+        }
+        photoStatus = "CAPTURING";
+        photoDataUrl = "";
+        photoError = "";
+        mainHandler.post(() -> {
+            if (cameraLauncher != null) cameraLauncher.launchRealtimeCamera();
+            else onCameraError("Kamera perangkat tidak tersedia.");
+        });
+        return "{\"ok\":true,\"status\":\"CAPTURING\"}";
+    }
+
+    @JavascriptInterface
+    public String pollCapturedPhoto() {
+        String st = photoStatus;
+        String url = "READY".equals(st) ? photoDataUrl : "";
+        String msg = "ERROR".equals(st) ? photoError : "";
+        if ("READY".equals(st) || "CANCELLED".equals(st) || "ERROR".equals(st)) {
+            photoStatus = "IDLE";
+            photoDataUrl = "";
+            photoError = "";
+        }
+        try {
+            return new JSONObject().put("status", st).put("dataUrl", url).put("pesan", msg).toString();
+        } catch (Exception e) {
+            return "{\"status\":\"ERROR\",\"dataUrl\":\"\",\"pesan\":\"Gagal mengambil hasil foto.\"}";
         }
     }
 }

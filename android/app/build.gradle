@@ -7,8 +7,8 @@ android {
         applicationId "com.barak.presensi"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3
-        versionName "1.2"
+        versionCode 4
+        versionName "1.3"
         def apkSecret = System.getenv("BARAK_APK_SECRET") ?: "BRK-GPS-2807-9f4c2a8e7b1d6053c9a4e1f8b2d7063a"
         buildConfigField "String", "APK_HMAC_SECRET", "\"${apkSecret}\""
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

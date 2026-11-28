@@ -1,16 +1,25 @@
 package com.barak.presensi;
 
 import android.Manifest;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.BridgeActivity;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -20,13 +29,57 @@ public class MainActivity extends BridgeActivity {
     private int checkCount = 0;
     private SecurityGuard securityGuard;
     private boolean bridgeRegistered = false;
+    private File pendingPhotoFile;
+    private ActivityResultLauncher<Intent> cameraResultLauncher;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         securityGuard = new SecurityGuard(this);
+        cameraResultLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                if (securityGuard == null) return;
+                if (result.getResultCode() == Activity.RESULT_OK && pendingPhotoFile != null && pendingPhotoFile.exists() && pendingPhotoFile.length() > 0) {
+                    File fileToProcess = pendingPhotoFile;
+                    pendingPhotoFile = null;
+                    new Thread(() -> securityGuard.onCameraFileReady(fileToProcess)).start();
+                } else {
+                    if (pendingPhotoFile != null) {
+                        try { pendingPhotoFile.delete(); } catch (Exception ignored) {}
+                        pendingPhotoFile = null;
+                    }
+                    securityGuard.onCameraCancelled();
+                }
+            }
+        );
+        securityGuard.setCameraLauncher(this::launchRealtimeCamera);
         setupWebView();
         requestMissingPermissions();
+    }
+
+    private void launchRealtimeCamera() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestMissingPermissions();
+            if (securityGuard != null) securityGuard.onCameraError("Izinkan akses Kamera di perangkat lalu coba lagi.");
+            return;
+        }
+        try {
+            File file = new File(getCacheDir(), "selfie_" + System.currentTimeMillis() + ".jpg");
+            pendingPhotoFile = file;
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
+            Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            intent.putExtra(MediaStore.EXTRA_OUTPUT, uri);
+            intent.putExtra("android.intent.extras.CAMERA_FACING", 1);
+            intent.putExtra("android.intent.extras.LENS_FACING_FRONT", 1);
+            intent.putExtra("android.intent.extra.USE_FRONT_CAMERA", true);
+            intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            cameraResultLauncher.launch(intent);
+        } catch (ActivityNotFoundException e) {
+            if (securityGuard != null) securityGuard.onCameraError("Aplikasi kamera tidak ditemukan di HP.");
+        } catch (Exception e) {
+            if (securityGuard != null) securityGuard.onCameraError("Gagal membuka kamera perangkat.");
+        }
     }
 
     private void requestMissingPermissions() {
