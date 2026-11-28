@@ -1,21 +1,55 @@
 package com.barak.presensi;
 
+import android.Manifest;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
+import java.util.ArrayList;
+import java.util.List;
 
 public class MainActivity extends BridgeActivity {
+    private static final int REQ_PERMISSIONS = 2807;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int checkCount = 0;
+    private SecurityGuard securityGuard;
+    private boolean bridgeRegistered = false;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        securityGuard = new SecurityGuard(this);
         setupWebView();
+        requestMissingPermissions();
+    }
+
+    private void requestMissingPermissions() {
+        String[] needed = {
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.CAMERA
+        };
+        List<String> ask = new ArrayList<>();
+        for (String p : needed) {
+            if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) ask.add(p);
+        }
+        if (!ask.isEmpty()) {
+            ActivityCompat.requestPermissions(this, ask.toArray(new String[0]), REQ_PERMISSIONS);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_PERMISSIONS && securityGuard != null) {
+            securityGuard.startLocationUpdates();
+        }
     }
 
     private void setupWebView() {
@@ -29,6 +63,10 @@ public class MainActivity extends BridgeActivity {
                     settings.setDatabaseEnabled(true);
                     settings.setMediaPlaybackRequiresUserGesture(false);
                     CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
+                    if (!bridgeRegistered && securityGuard != null) {
+                        webView.addJavascriptInterface(securityGuard, "BarakSecurity");
+                        bridgeRegistered = true;
+                    }
                 }
             }
         } catch (Exception ignored) {}
@@ -69,6 +107,7 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         setupWebView();
+        if (securityGuard != null) securityGuard.startLocationUpdates();
         checkCount = 0;
         handler.post(hideBannerRunnable);
     }
@@ -76,6 +115,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         super.onPause();
+        if (securityGuard != null) securityGuard.stopLocationUpdates();
         handler.removeCallbacks(hideBannerRunnable);
     }
 }

@@ -208,7 +208,8 @@
 <script>
 (function(){
   var $ = function(id){ return document.getElementById(id); };
-  var INFO = null, AKUN = null, POS = null, FOTO = '', stream = null, peta, penanda, akurasiLingkar, LOKASI = [], lapisanLokasi = null;
+  var NATIVE = (typeof window !== 'undefined' && window.BarakSecurity) ? window.BarakSecurity : null;
+  var INFO = null, AKUN = null, POS = null, SEC = null, FOTO = '', stream = null, peta, penanda, akurasiLingkar, LOKASI = [], lapisanLokasi = null, retryGpsTimer = null, blokirApk = false;
 
   // jam
   function tik(){ var d=new Date(); $('jam').textContent=d.toLocaleTimeString('id-ID',{hour12:false}); $('tanggal').textContent=d.toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long'}); }
@@ -247,10 +248,30 @@
     $('inId').value = '';
     $('inPin').value = '';
   } catch(e){}
-  server('getInfo').then(function(i){ INFO = i; $('namaKantor').textContent = i.kantor || 'Presensi'; }).catch(function(e){ $('pesanLogin').textContent = e; });
+  server('getInfo').then(function(i){
+    INFO = i;
+    $('namaKantor').textContent = i.kantor || 'Presensi';
+    if (i && i.wajibApk && !NATIVE && !blokirApk) {
+      $('pesanLogin').textContent = 'Catatan: Absensi wajib melalui aplikasi Android resmi Presensi PT. BARAK (v1.2).';
+    }
+  }).catch(function(e){ $('pesanLogin').textContent = e; });
+
+  if (NATIVE) {
+    $('btnPilihFoto').hidden = true;
+    try {
+      var cekAwal = JSON.parse(NATIVE.checkDeviceSecurity());
+      if (!cekAwal.ok) {
+        blokirApk = true;
+        $('pesanLogin').textContent = cekAwal.pesan;
+        $('btnLogin').disabled = true;
+        tampilHasil(false, 'Perangkat Ditolak', cekAwal.pesan);
+      }
+    } catch (e) {}
+  }
 
   $('formLogin').onsubmit = function(e){
     e.preventDefault();
+    if (blokirApk) return;
     var id = $('inId').value.trim(), pin = $('inPin').value.trim();
     $('btnLogin').disabled = true; $('btnLogin').innerHTML = '<span class="memuat"></span>';
     server('cekKaryawan',[id,pin]).then(function(r){
@@ -269,7 +290,7 @@
       $('layarLogin').hidden = true; $('layarAbsen').hidden = false;
       mulaiPeta(); ambilLokasi();
     }).catch(function(e){ $('pesanLogin').textContent = e; })
-      .then(function(){ $('btnLogin').disabled = false; $('btnLogin').textContent = 'Masuk'; });
+      .then(function(){ $('btnLogin').disabled = blokirApk; $('btnLogin').textContent = 'Masuk'; });
   };
 
   function gantiAkun(){
@@ -294,6 +315,9 @@
     AKUN = null;
     HARI = [];
     LOKASI = [];
+    POS = null;
+    SEC = null;
+    if (retryGpsTimer) { clearTimeout(retryGpsTimer); retryGpsTimer = null; }
     if (lapisanLokasi) lapisanLokasi.clearLayers();
     $('namaKantor').textContent = (INFO && INFO.kantor) || 'Presensi';
     aksiTutupHasil = null;
@@ -434,30 +458,71 @@
     }
     setTimeout(function(){ peta.invalidateSize(); }, 200);
   }
+  function terapkanKoordinat(lat, lng, akurasi){
+    POS = { lat: lat, lng: lng, akurasi: akurasi };
+    var hasilLok = cariLokasiClient(POS.lat, POS.lng);
+    var target = hasilLok && hasilLok.lokasi;
+    var jarak = hasilLok ? hasilLok.jarak : 0;
+    var dalam = !!(hasilLok && hasilLok.dalam);
+    var l = $('lencanaLokasi');
+    l.className = 'lencana ' + (dalam ? 'ok' : 'jauh');
+    l.textContent = (dalam ? 'Dalam radius' : 'Di luar radius') + ' · ' + Math.round(jarak) + ' m (±' + Math.round(POS.akurasi) + ' m)' + (LOKASI.length > 1 && target ? ' · ' + target.nama : '');
+    if (peta && target) {
+      var ll = [POS.lat, POS.lng];
+      if (!penanda) { penanda = L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#2563EB',fillOpacity:1}).addTo(peta); akurasiLingkar = L.circle(ll,{radius:POS.akurasi,color:'#2563EB',weight:1,fillOpacity:.15}).addTo(peta); }
+      else { penanda.setLatLng(ll); akurasiLingkar.setLatLng(ll).setRadius(POS.akurasi); }
+      peta.fitBounds(L.latLngBounds([ll,[target.lat,target.lng]]).pad(.6),{maxZoom:18});
+    }
+    cekTombol();
+  }
+  function bacaLokasiNative(sisaCoba){
+    var l = $('lencanaLokasi');
+    try {
+      var res = JSON.parse(NATIVE.getSignedLocation(AKUN ? AKUN.id : ''));
+      if (res.code === 'ROOT_DETECTED' || res.code === 'FAKE_GPS_DETECTED') {
+        POS = null; SEC = null;
+        l.className = 'lencana jauh'; l.textContent = res.pesan;
+        tampilHasil(false, 'Keamanan Perangkat Ditolak', res.pesan);
+        cekTombol();
+        return;
+      }
+      if (res.code === 'WAITING_GPS' && sisaCoba > 0) {
+        l.className = 'lencana'; l.textContent = 'Mencari sinyal GPS asli…';
+        retryGpsTimer = setTimeout(function(){ bacaLokasiNative(sisaCoba - 1); }, 1500);
+        return;
+      }
+      if (!res.ok) {
+        POS = null; SEC = null;
+        l.className = 'lencana jauh'; l.textContent = res.pesan || 'Lokasi belum terbaca';
+        cekTombol();
+        return;
+      }
+      SEC = { latStr: res.latStr, lngStr: res.lngStr, accStr: res.accStr, ts: res.ts, nonce: res.nonce, sig: res.sig, sumber: res.sumber, isRooted: false, isMock: false };
+      terapkanKoordinat(res.lat, res.lng, res.akurasi);
+    } catch (e) {
+      l.className = 'lencana jauh'; l.textContent = 'Gagal membaca GPS perangkat';
+    }
+  }
   function ambilLokasi(){
+    if (retryGpsTimer) { clearTimeout(retryGpsTimer); retryGpsTimer = null; }
     var l = $('lencanaLokasi'); l.className = 'lencana'; l.textContent = 'Mencari lokasi…';
+    if (NATIVE) {
+      bacaLokasiNative(8);
+      return;
+    }
     if (!navigator.geolocation) { l.textContent = 'GPS tidak didukung'; return; }
     navigator.geolocation.getCurrentPosition(function(p){
-      POS = { lat:p.coords.latitude, lng:p.coords.longitude, akurasi:p.coords.accuracy };
-      var hasilLok = cariLokasiClient(POS.lat, POS.lng);
-      var target = hasilLok && hasilLok.lokasi;
-      var jarak = hasilLok ? hasilLok.jarak : 0;
-      var dalam = !!(hasilLok && hasilLok.dalam);
-      l.className = 'lencana ' + (dalam ? 'ok' : 'jauh');
-      l.textContent = (dalam ? 'Dalam radius' : 'Di luar radius') + ' · ' + Math.round(jarak) + ' m (±' + Math.round(POS.akurasi) + ' m)' + (LOKASI.length > 1 && target ? ' · ' + target.nama : '');
-      if (peta && target) {
-        var ll = [POS.lat, POS.lng];
-        if (!penanda) { penanda = L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#2563EB',fillOpacity:1}).addTo(peta); akurasiLingkar = L.circle(ll,{radius:POS.akurasi,color:'#2563EB',weight:1,fillOpacity:.15}).addTo(peta); }
-        else { penanda.setLatLng(ll); akurasiLingkar.setLatLng(ll).setRadius(POS.akurasi); }
-        peta.fitBounds(L.latLngBounds([ll,[target.lat,target.lng]]).pad(.6),{maxZoom:18});
-      }
-      cekTombol();
+      SEC = null;
+      terapkanKoordinat(p.coords.latitude, p.coords.longitude, p.coords.accuracy);
     }, function(err){
       l.className = 'lencana jauh';
       l.textContent = err.code === 1 ? 'Izin lokasi ditolak' : 'Lokasi gagal dibaca';
     }, { enableHighAccuracy:true, timeout:20000, maximumAge:0 });
   }
-  $('btnUlangLokasi').onclick = ambilLokasi;
+  $('btnUlangLokasi').onclick = function(){
+    if (NATIVE) { try { NATIVE.refreshLocation(); } catch (e) {} }
+    ambilLokasi();
+  };
 
   // --- kamera ---
   function mulaiStream(s){
@@ -504,11 +569,16 @@
   };
 
   function fallbackKamera(alasan){
+    if (NATIVE) {
+      $('infoKamera').innerHTML = alasan + '<br><br><button class="tombol garis" id="btnFallbackKamera" type="button" style="width:auto;padding:10px 18px">Coba Nyalakan Kamera</button>';
+      $('btnFallbackKamera').onclick = function(){ $('btnKamera').click(); };
+      return;
+    }
     $('infoKamera').innerHTML = alasan + '<br><br><button class="tombol" id="btnFallbackFoto" type="button" style="width:auto;padding:10px 18px">Ambil / Pilih Foto Langsung</button>';
     $('btnFallbackFoto').onclick = function(){ $('inFotoFile').click(); };
   }
 
-  $('btnPilihFoto').onclick = function(){ if (sudahLengkap()) return; $('inFotoFile').click(); };
+  $('btnPilihFoto').onclick = function(){ if (sudahLengkap() || NATIVE) return; $('inFotoFile').click(); };
 
   $('inFotoFile').onchange = function(){
     var file = this.files && this.files[0];
@@ -567,9 +637,23 @@
   }
 
   function kirim(jenis){
+    if (NATIVE) {
+      try {
+        var segar = JSON.parse(NATIVE.getSignedLocation(AKUN.id));
+        if (!segar.ok) {
+          tampilHasil(false, 'Keamanan / Lokasi Ditolak', segar.pesan || 'Lokasi tidak valid.');
+          return;
+        }
+        POS = { lat: segar.lat, lng: segar.lng, akurasi: segar.akurasi };
+        SEC = { latStr: segar.latStr, lngStr: segar.lngStr, accStr: segar.accStr, ts: segar.ts, nonce: segar.nonce, sig: segar.sig, sumber: segar.sumber, isRooted: false, isMock: false };
+      } catch (e) {
+        tampilHasil(false, 'Keamanan Perangkat', 'Gagal memverifikasi perangkat Android.');
+        return;
+      }
+    }
     var b = jenis === 'Masuk' ? $('btnMasuk') : $('btnPulang'), teks = b.textContent;
     b.disabled = true; b.innerHTML = '<span class="memuat"></span>';
-    server('absen',[{ id:AKUN.id, pin:AKUN.pin, jenis:jenis, lat:POS.lat, lng:POS.lng, akurasi:POS.akurasi, foto:FOTO, perangkat:navigator.userAgent }])
+    server('absen',[{ id:AKUN.id, pin:AKUN.pin, jenis:jenis, lat:POS.lat, lng:POS.lng, akurasi:POS.akurasi, foto:FOTO, perangkat:navigator.userAgent, sec:SEC }])
       .then(function(r){
         if (!r.ok) return tampilHasil(false,'Belum bisa absen', r.pesan);
         HARI.push(jenis); setStatus(HARI);

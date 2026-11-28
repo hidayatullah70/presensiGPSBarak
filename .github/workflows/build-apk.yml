@@ -45,6 +45,8 @@ jobs:
           npm run sync
 
       - name: Build Debug APK
+        env:
+          BARAK_APK_SECRET: ${{ secrets.BARAK_APK_SECRET }}
         run: |
           chmod +x android/gradlew
           cd android
@@ -53,15 +55,15 @@ jobs:
       - name: Siapkan paket instalasi APK
         run: |
           mkdir -p release-pkg
-          cp android/app/build/outputs/apk/debug/app-debug.apk release-pkg/Presensi-PT-BARAK-v1.1.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-pkg/Presensi-PT-BARAK-v1.2.apk
           cat <<'EOF' > release-pkg/CARA-INSTAL.txt
-          CARA INSTAL APLIKASI PRESENSI PT. BARAK (v1.1)
+          CARA INSTAL APLIKASI PRESENSI PT. BARAK (v1.2)
           ================================================
 
           1. Ekstrak file ZIP ini di HP Android Anda (atau buka langsung di File Manager).
-          2. Ketuk file: Presensi-PT-BARAK-v1.1.apk
+          2. Ketuk file: Presensi-PT-BARAK-v1.2.apk
           3. Jika muncul peringatan keamanan, pilih Setelan -> aktifkan "Izinkan dari sumber ini" / "Instal aplikasi tidak dikenal", lalu ketuk Instal.
-             (Catatan: Jika gagal instal karena bentrok tanda tangan versi lama, hapus/uninstall dulu aplikasi Presensi versi sebelumnya lalu instal ulang v1.1 ini.)
+             (Catatan: Jika gagal instal karena bentrok tanda tangan versi lama, hapus/uninstall dulu aplikasi Presensi versi sebelumnya lalu instal ulang v1.2 ini.)
           4. Buka aplikasi "Presensi PT. BARAK".
           5. Saat diminta izin, pilih "Izinkan" untuk Akses Lokasi (GPS) dan Kamera agar absen selfie berjalan normal.
           6. Login menggunakan ID Karyawan dan PIN yang diberikan admin.
@@ -70,6 +72,6 @@ jobs:
       - name: Upload artifact ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: Presensi-PT-BARAK-v1.1
+          name: Presensi-PT-BARAK-v1.2
           path: release-pkg/
           retention-days: 30

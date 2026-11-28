@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -42,4 +42,25 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+
+    <queries>
+        <package android:name="com.topjohnwu.magisk" />
+        <package android:name="eu.chainfire.supersu" />
+        <package android:name="com.koushikdutta.superuser" />
+        <package android:name="de.robv.android.xposed.installer" />
+        <package android:name="org.lsposed.manager" />
+        <package android:name="io.github.lsposed.manager" />
+        <package android:name="com.lexa.fakegps" />
+        <package android:name="com.incorporateapps.fakegps.fre" />
+        <package android:name="com.fakegps.mock" />
+        <package android:name="com.blogspot.newapphorizons.fakegps" />
+        <package android:name="com.gsmartstudio.fakegps" />
+        <package android:name="com.evezzon.fakegps" />
+        <package android:name="com.rosteam.gpsemulator" />
+        <package android:name="com.incorporateapps.fakegps_route" />
+        <package android:name="com.lkr.fakelocation" />
+        <package android:name="com.lerist.fakelocation" />
+        <package android:name="org.hola.gpslocation" />
+        <package android:name="com.theappninjas.fakegpsjoystick" />
+    </queries>
 </manifest>

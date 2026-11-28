@@ -32,6 +32,7 @@ var PENGATURAN_AWAL = [
   ['toleransi_menit', '10', 'Lewat jam_masuk + toleransi = Telat'],
   ['jam_pulang', '17:00', 'Pulang sebelum jam ini = Pulang Cepat'],
   ['wajib_foto', 'ya', 'ya / tidak'],
+  ['wajib_apk', 'ya', 'ya = wajib APK Android resmi (anti Fake GPS/Root), tidak = izinkan browser'],
   ['kunci_admin', 'ganti-kunci-ini', 'Kata sandi halaman admin (?page=admin)'],
   ['folder_foto_id', '', 'Diisi otomatis oleh setup()']
 ];
@@ -174,10 +175,9 @@ function getInfo() {
   var cfg = bacaPengaturan_();
   return {
     kantor: cfg.nama_kantor || 'Presensi',
-    lat: parseKoordinat_(cfg.lat_kantor, -90, 90, 0),
-    lng: parseKoordinat_(cfg.lng_kantor, -180, 180, 0),
-    radius: parseAngka_(cfg.radius_meter, 100),
-    jamMasuk: cfg.jam_masuk, jamPulang: cfg.jam_pulang, wajibFoto: String(cfg.wajib_foto).toLowerCase() === 'ya',
+    jamMasuk: cfg.jam_masuk, jamPulang: cfg.jam_pulang,
+    wajibFoto: String(cfg.wajib_foto).toLowerCase() === 'ya',
+    wajibApk: String(cfg.wajib_apk || 'ya').toLowerCase() !== 'tidak',
     zona: Session.getScriptTimeZone()
   };
 }
@@ -251,6 +251,8 @@ function absen(data) {
     var resLok = resolusiLokasiKaryawan_(k.lokasiKode, cfg, bacaPetaLokasi_());
     if (resLok.error) return { ok: false, pesan: resLok.error };
     data.lat = parseFloat(data.lat); data.lng = parseFloat(data.lng); data.akurasi = parseFloat(data.akurasi) || 0;
+    var errKeamanan = verifikasiBuktiApk_(data, k.id, cfg);
+    if (errKeamanan) return { ok: false, pesan: errKeamanan };
     var salah = validasi_(data, cfg, riwayatHariIni_(k.id), resLok.daftar);
     if (salah) return { ok: false, pesan: salah };
 
@@ -266,8 +268,10 @@ function absen(data) {
       var m = String(data.foto).match(/^data:image\/(jpeg|png|webp);base64,(.+)$/);
       if (!m) return { ok: false, pesan: 'Format foto tidak valid.' };
       if (m[2].length > 2500000) return { ok: false, pesan: 'Foto terlalu besar.' };
+      var bytes = Utilities.base64Decode(m[2]);
+      if (!validasiMagicBytesFoto_(bytes, m[1])) return { ok: false, pesan: 'Isi file foto tidak valid.' };
       var nama = Utilities.formatDate(now, tz, 'yyyyMMdd-HHmmss') + '_' + k.id + '_' + data.jenis + '.' + (m[1] === 'jpeg' ? 'jpg' : m[1]);
-      var blob = Utilities.newBlob(Utilities.base64Decode(m[2]), 'image/' + m[1], nama);
+      var blob = Utilities.newBlob(bytes, 'image/' + m[1], nama);
       var folder = DriveApp.getFolderById(cfg.folder_foto_id);
       urlFoto = folder.createFile(blob).getUrl();
     }
@@ -335,14 +339,21 @@ function gantiPin(data) {
 
 // ===================== API untuk admin.html =====================
 function cekAdmin_(kunci) {
+  var cache = CacheService.getScriptCache();
+  var gagal = Number(cache.get('brute_admin') || 0);
+  if (gagal >= 5) {
+    throw new Error('Terlalu banyak percobaan salah kunci admin. Coba lagi dalam 15 menit.');
+  }
   var cfg = bacaPengaturan_();
   var kunciMaster = String(cfg.kunci_admin || '').trim();
   if (!kunciMaster || kunciMaster === 'ganti-kunci-ini') {
     throw new Error('Keamanan: Harap ganti kunci_admin di sheet Pengaturan sebelum menggunakan panel admin.');
   }
   if (!kunci || String(kunci).trim() !== kunciMaster) {
+    cache.put('brute_admin', String(gagal + 1), 900);
     throw new Error('Kunci admin salah.');
   }
+  if (gagal > 0) cache.remove('brute_admin');
   return cfg;
 }
 
