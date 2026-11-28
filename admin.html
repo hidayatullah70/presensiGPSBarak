@@ -63,6 +63,7 @@
   @media print{ header .tombol,.alat{display:none} body{background:var(--surface)} }
   .logo-img[hidden]{display:none}.logo-img{height:34px;max-width:120px;object-fit:contain;border-radius:8px}
 </style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.mini.min.js" defer></script>
 </head>
 <body>
 <header>
@@ -84,6 +85,7 @@
       <input type="date" id="inTgl"><input type="month" id="inBln" hidden>
       <span class="ruang"></span>
       <button class="tombol" id="btnCsv">Ekspor CSV</button>
+      <button class="tombol" id="btnXlsx">Ekspor XLSX</button>
       <button class="tombol" onclick="window.print()">Cetak</button>
     </div>
     <div class="angka" id="angka"></div>
@@ -97,7 +99,7 @@
 <script>
 (function(){
   var $ = function(id){ return document.getElementById(id); };
-  var KUNCI = '', MODE = 'hari';
+  var KUNCI = '', MODE = 'hari', LAST_REKAP = null;
   function dua(n){ return (n<10?'0':'')+n; }
   var d = new Date(); $('inTgl').value = d.getFullYear()+'-'+dua(d.getMonth()+1)+'-'+dua(d.getDate()); $('inBln').value = $('inTgl').value.slice(0,7);
   function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
@@ -106,8 +108,12 @@
   function kelas(s){ return s==='Tepat Waktu'?'tepat':s==='Telat'?'telat':s==='Belum hadir'?'absen':''; }
 
   function muat(){
+    var m = MODE, v = nilai();
     $('info').textContent = 'Memuat…';
-    return server('rekap',[KUNCI, MODE, nilai()]).then(render);
+    return server('rekap',[KUNCI, m, v]).then(function(r){
+      LAST_REKAP = { mode: m, nilai: v, data: r };
+      render(r);
+    });
   }
   function render(r){
     var b = r.baris;
@@ -130,6 +136,7 @@
   $('formKunci').onsubmit=function(e){ e.preventDefault(); KUNCI=$('inKunci').value; muat().then(function(){ $('formKunci').hidden=true; $('panel').hidden=false; $('btnKeluar').hidden=false; }).catch(function(er){ $('pesan').textContent=er; }); };
   $('btnKeluar').onclick=function(){
     KUNCI = '';
+    LAST_REKAP = null;
     $('inKunci').value = '';
     $('pesan').textContent = '';
     $('formKunci').hidden = false;
@@ -144,6 +151,60 @@
       var csv='﻿'+rows.map(function(r){return r.map(function(v){v=String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}).join(',');}).join('\n');
       var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download='presensi-'+nilai()+'.csv'; document.body.appendChild(a); a.click(); a.remove();
     }).catch(alert);
+  };
+  function aturLebarKolom(rows){
+    var maks = [];
+    rows.forEach(function(r){
+      r.forEach(function(c, i){
+        var len = String(c == null ? '' : c).length;
+        if (!maks[i] || len > maks[i]) maks[i] = len;
+      });
+    });
+    return maks.map(function(l){ return { wch: Math.min(45, Math.max(10, l + 2)) }; });
+  }
+  function barisRekapXlsx(r){
+    var b = (r && r.baris) || [];
+    if (r && r.mode === 'hari') {
+      return [['ID', 'Nama', 'Jabatan', 'Lokasi', 'Masuk', 'Pulang', 'Status', 'Telat (menit)', 'Jarak (m)', 'Foto Masuk', 'Foto Pulang']].concat(b.map(function(x){
+        return [String(x.id || ''), String(x.nama || ''), String(x.jabatan || ''), String(x.lokasi || '-'), x.masuk || '-', x.pulang || '-', String(x.status || ''), x.telat ? Number(x.telat) : 0, x.jarak !== '' ? Number(x.jarak) : '', String(x.foto || ''), String(x.fotoPulang || '')];
+      }));
+    }
+    return [['ID', 'Nama', 'Jabatan', 'Lokasi', 'Hadir (hari)', 'Tepat Waktu', 'Telat', 'Total Telat (menit)', 'Pulang Cepat']].concat(b.map(function(x){
+      return [String(x.id || ''), String(x.nama || ''), String(x.jabatan || ''), String(x.lokasi || '-'), Number(x.hadir) || 0, Number(x.tepat) || 0, Number(x.telat) || 0, Number(x.totalTelat) || 0, Number(x.pulangCepat) || 0];
+    }));
+  }
+  $('btnXlsx').onclick=function(){
+    if (typeof XLSX === 'undefined') { alert('Library Excel belum termuat. Periksa koneksi internet lalu muat ulang halaman.'); return; }
+    var btn = $('btnXlsx'), m = MODE, v = nilai();
+    btn.disabled = true; btn.textContent = 'Menyiapkan…';
+    var pRekap = (LAST_REKAP && LAST_REKAP.mode === m && LAST_REKAP.nilai === v) ? Promise.resolve(LAST_REKAP.data) : server('rekap', [KUNCI, m, v]);
+    Promise.all([pRekap, server('dataMentah', [KUNCI, m, v])]).then(function(hasil){
+      var rekapData = hasil[0], mentahRows = hasil[1] || [];
+      var wb = XLSX.utils.book_new();
+      var namaSheet = m === 'hari' ? 'Rekap Harian' : 'Rekap Bulanan';
+      var rowsRekap = barisRekapXlsx(rekapData);
+      var wsRekap = XLSX.utils.aoa_to_sheet(rowsRekap);
+      wsRekap['!cols'] = aturLebarKolom(rowsRekap);
+      XLSX.utils.book_append_sheet(wb, wsRekap, namaSheet);
+      var rowsMentah = mentahRows.map(function(r){ return r.map(function(c){ return c == null ? '' : String(c); }); });
+      var wsMentah = XLSX.utils.aoa_to_sheet(rowsMentah);
+      wsMentah['!cols'] = aturLebarKolom(rowsMentah);
+      XLSX.utils.book_append_sheet(wb, wsMentah, 'Data Mentah');
+      var buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      var blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'rekap-presensi-' + (m === 'hari' ? 'harian' : 'bulanan') + '-' + v + '.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
+      btn.disabled = false; btn.textContent = 'Ekspor XLSX';
+    }).catch(function(er){
+      btn.disabled = false; btn.textContent = 'Ekspor XLSX';
+      alert(er);
+    });
   };
 })();
 </script>
