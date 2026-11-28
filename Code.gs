@@ -165,8 +165,8 @@ function getInfo() {
   var cfg = bacaPengaturan_();
   return {
     kantor: cfg.nama_kantor || 'Presensi',
-    lat: parseAngka_(cfg.lat_kantor, 0),
-    lng: parseAngka_(cfg.lng_kantor, 0),
+    lat: parseKoordinat_(cfg.lat_kantor, -90, 90, 0),
+    lng: parseKoordinat_(cfg.lng_kantor, -180, 180, 0),
     radius: parseAngka_(cfg.radius_meter, 100),
     jamMasuk: cfg.jam_masuk, jamPulang: cfg.jam_pulang, wajibFoto: String(cfg.wajib_foto).toLowerCase() === 'ya',
     zona: Session.getScriptTimeZone()
@@ -247,8 +247,8 @@ function absen(data) {
 
     var tz = Session.getScriptTimeZone(), now = new Date();
     var menit = +Utilities.formatDate(now, tz, 'H') * 60 + +Utilities.formatDate(now, tz, 'm');
-    var st = hitungStatus_(data.jenis, menit, cfg);
     var cocokLok = cariLokasiTerdekat_(data.lat, data.lng, resLok.daftar);
+    var st = hitungStatus_(data.jenis, menit, pengaturanJamLokasi_(cfg, cocokLok.lokasi));
     var jarak = Math.round(cocokLok.jarak);
     var namaLokasi = cocokLok.lokasi.nama || cfg.nama_kantor || '';
 
