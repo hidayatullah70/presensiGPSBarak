@@ -52,6 +52,10 @@
   label{display:block;font-size:12.5px;color:var(--redup);font-weight:600;margin:10px 0 5px}
   input{width:100%;max-width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--border-dark);background:var(--bg-input);color:var(--teks);font-size:15px}
   input:focus{outline:2px solid var(--primary-red);border-color:transparent}
+  .bungkus-pin{position:relative;width:100%}
+  .bungkus-pin input{padding-right:44px}
+  .btn-mata{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:0;background:transparent;color:var(--redup);display:grid;place-items:center;cursor:pointer;border-radius:10px;padding:0}
+  .btn-mata:active{color:var(--teks)}
   .tombol{width:100%;padding:13px;border:0;border-radius:12px;font-weight:800;font-size:15px;cursor:pointer;background:var(--primary-red);color:#ffffff}
   .tombol:disabled{opacity:.4;cursor:not-allowed}
   .tombol.garis{background:transparent;color:var(--teks);border:1px solid var(--border-dark)}
@@ -105,8 +109,11 @@
       <label for="inId">ID Karyawan</label>
       <input id="inId" type="text" inputmode="numeric" autocomplete="off" autocapitalize="characters" placeholder="Contoh: 280700001" required>
       <label for="inPin">PIN</label>
-      <input id="inPin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="••••" required>
-      <p id="pesanLogin" class="kecil" style="color:var(--merah);min-height:20px"></p>
+      <div class="bungkus-pin">
+        <input id="inPin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="••••" required>
+        <button class="btn-mata" type="button" data-pin="inPin" aria-label="Lihat PIN"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      </div>
+      <p id="pesanLogin" class="kecil" style="color:var(--danger);min-height:20px"></p>
       <button class="tombol" id="btnLogin">Masuk</button>
     </form>
   </section>
@@ -189,12 +196,21 @@
     <p class="redup kecil" style="margin:0 0 12px">Buat PIN baru minimal 4 angka untuk keamanan akun pribadi Anda.</p>
     <form id="formGantiPin">
       <label for="inPinLama">PIN Saat Ini</label>
-      <input id="inPinLama" type="password" inputmode="numeric" placeholder="Masukkan PIN saat ini" required>
+      <div class="bungkus-pin">
+        <input id="inPinLama" type="password" inputmode="numeric" placeholder="Masukkan PIN saat ini" required>
+        <button class="btn-mata" type="button" data-pin="inPinLama" aria-label="Lihat PIN"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      </div>
       <label for="inPinBaru">PIN Baru (min. 4 angka)</label>
-      <input id="inPinBaru" type="password" inputmode="numeric" placeholder="Masukkan PIN baru" required>
+      <div class="bungkus-pin">
+        <input id="inPinBaru" type="password" inputmode="numeric" placeholder="Masukkan PIN baru" required>
+        <button class="btn-mata" type="button" data-pin="inPinBaru" aria-label="Lihat PIN"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      </div>
       <label for="inPinBaruKonf">Konfirmasi PIN Baru</label>
-      <input id="inPinBaruKonf" type="password" inputmode="numeric" placeholder="Ulangi PIN baru" required>
-      <p id="pesanGantiPin" class="kecil" style="color:var(--merah);min-height:18px;margin:8px 0 0"></p>
+      <div class="bungkus-pin">
+        <input id="inPinBaruKonf" type="password" inputmode="numeric" placeholder="Ulangi PIN baru" required>
+        <button class="btn-mata" type="button" data-pin="inPinBaruKonf" aria-label="Lihat PIN"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      </div>
+      <p id="pesanGantiPin" class="kecil" style="color:var(--danger);min-height:18px;margin:8px 0 0"></p>
       <div class="baris-tombol" style="margin-top:12px">
         <button class="tombol garis" id="btnBatalGantiPin" type="button">Batal</button>
         <button class="tombol" id="btnSimpanGantiPin" type="submit">Simpan</button>
@@ -242,12 +258,54 @@
     if (fn) fn();
   };
 
+  // --- toggle mata PIN & bersihkan form login ---
+  var IKON_MATA_BUKA = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var IKON_MATA_TUTUP = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+  function resetMataPin(){
+    Array.prototype.forEach.call(document.querySelectorAll('.btn-mata'), function(b){
+      var inp = $(b.dataset.pin);
+      if (inp) inp.type = 'password';
+      b.innerHTML = IKON_MATA_BUKA;
+      b.setAttribute('aria-label', 'Lihat PIN');
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.btn-mata'), function(b){
+    b.onclick = function(){
+      var inp = $(b.dataset.pin);
+      if (!inp) return;
+      var buka = inp.type === 'password';
+      inp.type = buka ? 'text' : 'password';
+      b.innerHTML = buka ? IKON_MATA_TUTUP : IKON_MATA_BUKA;
+      b.setAttribute('aria-label', buka ? 'Sembunyikan PIN' : 'Lihat PIN');
+    };
+  });
+  function bersihkanLogin(){
+    resetMataPin();
+    $('inId').value = '';
+    $('inPin').value = '';
+    if (!blokirApk) {
+      $('pesanLogin').textContent = (INFO && INFO.wajibApk && !NATIVE)
+        ? 'Catatan: Absensi wajib melalui aplikasi Android resmi Presensi PT. BARAK (v1.2).'
+        : '';
+    }
+    $('btnLogin').disabled = blokirApk;
+    $('btnLogin').textContent = 'Masuk';
+  }
+  $('inId').oninput = $('inPin').oninput = function(){
+    if (!blokirApk) $('pesanLogin').textContent = '';
+  };
+  window.addEventListener('pageshow', function(){
+    if (!$('layarLogin').hidden) bersihkanLogin();
+  });
+  document.addEventListener('visibilitychange', function(){
+    if (!document.hidden && !$('layarLogin').hidden) bersihkanLogin();
+  });
+
   // --- login ---
   try {
     localStorage.removeItem('presensi-id');
-    $('inId').value = '';
-    $('inPin').value = '';
   } catch(e){}
+  bersihkanLogin();
   server('getInfo').then(function(i){
     INFO = i;
     $('namaKantor').textContent = i.kantor || 'Presensi';
@@ -335,11 +393,7 @@
     cekTombol();
 
     // 4. Kosongkan input ID & PIN (selalu bersih saat ganti akun)
-    $('inId').value = '';
-    $('inPin').value = '';
-    $('pesanLogin').textContent = '';
-    $('btnLogin').disabled = false;
-    $('btnLogin').textContent = 'Masuk';
+    bersihkanLogin();
     try { localStorage.removeItem('presensi-id'); } catch(e){}
 
     // 5. Kembali ke layar login tanpa reload browser/webview
@@ -357,6 +411,7 @@
 
   // --- ganti pin mandiri ---
   $('btnBukaGantiPin').onclick = function(){
+    resetMataPin();
     $('inPinLama').value = '';
     $('inPinBaru').value = '';
     $('inPinBaruKonf').value = '';
